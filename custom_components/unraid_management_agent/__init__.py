@@ -1092,6 +1092,20 @@ _CODE_VERSION = json.loads((Path(__file__).parent / "manifest.json").read_text()
 ]
 
 
+def _fire_hot_reload(
+    hass: HomeAssistant, call: ServiceCall, *, ok: bool, error: str | None = None
+) -> None:
+    """
+    Fire the hot_reload event, as every integration with ha-hot-reload does.
+
+    One automation can then notify about all of them. The version is the code running
+    now: this module is the new one after a reload, the old one after a rollback.
+    """
+    running = getattr(sys.modules.get(__name__), "_CODE_VERSION", _CODE_VERSION)
+    data = {"domain": DOMAIN, "ok": ok, "version": running, "error": error}
+    hass.bus.async_fire("hot_reload", data, context=call.context)
+
+
 def _code_signature() -> str | None:
     """sha256 of the .py files and the manifest's requirements (blocking: run in the executor)."""
     root = Path(__file__).parent
@@ -1224,6 +1238,11 @@ def _register_reload_code(hass: HomeAssistant) -> None:
         hass.data[_RELOADING] = True
         try:
             await _reload(call)
+        except Exception as err:
+            _fire_hot_reload(hass, call, ok=False, error=str(err))
+            raise
+        else:
+            _fire_hot_reload(hass, call, ok=True)
         finally:
             hass.data.pop(_RELOADING, None)
 

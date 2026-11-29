@@ -616,12 +616,17 @@ async def test_reload_code_replaces_the_modules(
     old_coordinator = mock_config_entry.runtime_data.coordinator
     # async_setup must bring it back
     hass.services.async_remove(DOMAIN, "container_start")
+    events = []
+    hass.bus.async_listen("hot_reload", lambda event: events.append(event.data))
 
     await hass.services.async_call(DOMAIN, "reload_code", {}, blocking=True)
     await hass.async_block_till_done()
 
     new = sys.modules[PACKAGE]
     assert new is not old
+    assert events == [
+        {"domain": DOMAIN, "ok": True, "version": new._CODE_VERSION, "error": None}
+    ]
     assert mock_config_entry.state is ConfigEntryState.LOADED
     coordinator = mock_config_entry.runtime_data.coordinator
     assert coordinator is not old_coordinator
@@ -639,10 +644,16 @@ async def test_reload_code_reports_new_code_that_does_not_set_up(
     await _setup_over_http(hass, mock_config_entry, aioclient_mock)
     aioclient_mock.clear_requests()
     aioclient_mock.get(f"{BASE_URL}/health", exc=aiohttp.ClientConnectionError("down"))
+    events = []
+    hass.bus.async_listen("hot_reload", lambda event: events.append(event.data))
 
-    with pytest.raises(HomeAssistantError, match="did not set up again"):
+    with pytest.raises(HomeAssistantError, match="did not set up again") as raised:
         await hass.services.async_call(DOMAIN, "reload_code", {}, blocking=True)
     await hass.async_block_till_done()
+
+    [event] = events
+    assert event["ok"] is False
+    assert event["error"] == str(raised.value)
 
     assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
     assert hass.services.has_service(DOMAIN, "reload_code")
