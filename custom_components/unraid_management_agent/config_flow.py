@@ -198,6 +198,9 @@ class UnraidConfigFlow(ConfigFlow, domain=DOMAIN):
         self, discovery_info: ZeroconfServiceInfo
     ) -> ConfigFlowResult:
         """Handle zeroconf discovery."""
+        if discovery_info.ip_address.version != 4:
+            return self.async_abort(reason="not_ipv4_address")
+
         host = discovery_info.host
         port = discovery_info.port or DEFAULT_PORT
 
@@ -229,14 +232,17 @@ class UnraidConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected exception during reconfigure")
                 errors["base"] = ERROR_UNKNOWN
             else:
-                # Update the unique ID if host/port changed
-                await self.async_set_unique_id(
-                    f"{user_input[CONF_HOST]}:{user_input[CONF_PORT]}"
-                )
-                self._abort_if_unique_id_mismatch(reason="unique_id_mismatch")
+                new_unique_id = f"{user_input[CONF_HOST]}:{user_input[CONF_PORT]}"
+                if any(
+                    entry.entry_id != reconfigure_entry.entry_id
+                    and entry.unique_id == new_unique_id
+                    for entry in self._async_current_entries()
+                ):
+                    return self.async_abort(reason="already_configured")
 
                 return self.async_update_reload_and_abort(
                     reconfigure_entry,
+                    unique_id=new_unique_id,
                     title=info["title"],
                     data=user_input,
                 )

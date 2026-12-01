@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Abort IPv6 zeroconf discoveries with `not_ipv4_address` to prevent duplicate discovery flows on dual-stack networks, and update `unique_id` cleanly when changing host or port during reconfiguration (#308).
 - Compare `DeviceInfo` and `ChildDeviceInfo` dataclass instances directly instead of plain `dict` mappings in device-fallback tests for Home Assistant 2026.12+ compatibility (#312, #313).
 
 ## [2026.11.3] — 2026-11-17

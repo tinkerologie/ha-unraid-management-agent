@@ -604,3 +604,162 @@ async def test_zeroconf_discovery_already_configured(
 
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+async def test_zeroconf_discovery_ignores_ipv6(
+    hass: HomeAssistant, mock_setup_entry: AsyncMock
+) -> None:
+    """Test that zeroconf discovery aborts IPv6 announcements without modifying IPv4 entries."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Unraid (unraid-test)",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 8043},
+        unique_id="192.168.1.100:8043",
+    )
+    entry.add_to_hass(hass)
+
+    discovery_info = ZeroconfServiceInfo(
+        ip_address=ip_address("fd00::1234"),
+        ip_addresses=[ip_address("fd00::1234")],
+        hostname="unraid-test.local.",
+        name="_unraid-mgmt-agent._tcp.local.",
+        port=8043,
+        type="_unraid-mgmt-agent._tcp.local.",
+        properties={},
+    )
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_ZEROCONF},
+        data=discovery_info,
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_ipv4_address"
+    assert entry.unique_id == "192.168.1.100:8043"
+    assert entry.data[CONF_HOST] == "192.168.1.100"
+    assert len(mock_setup_entry.mock_calls) == 0
+
+
+async def test_reconfigure_flow_change_host_and_port(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_async_unraid_client,
+    mock_websocket_client,
+) -> None:
+    """Test reconfiguring host and port updates the existing entry unique_id cleanly."""
+    with (
+        patch(
+            "custom_components.unraid_management_agent.UnraidClient",
+            return_value=mock_async_unraid_client,
+        ),
+        patch(
+            "custom_components.unraid_management_agent.UnraidWebSocketClient",
+            return_value=mock_websocket_client,
+        ),
+    ):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    result = await mock_config_entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+
+    mock_client = MagicMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+    mock_client.get_system_info = AsyncMock(return_value=mock_system_info())
+
+    with (
+        patch(
+            "custom_components.unraid_management_agent.config_flow.UnraidClient",
+            return_value=mock_client,
+        ),
+        patch(
+            "custom_components.unraid_management_agent.UnraidClient",
+            return_value=mock_async_unraid_client,
+        ),
+        patch(
+            "custom_components.unraid_management_agent.UnraidWebSocketClient",
+            return_value=mock_websocket_client,
+        ),
+    ):
+        result2 = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_HOST: "192.168.1.200",
+                CONF_PORT: 8044,
+                CONF_ENABLE_WEBSOCKET: True,
+            },
+        )
+        await hass.async_block_till_done()
+
+    assert result2["type"] is FlowResultType.ABORT
+    assert result2["reason"] == "reconfigure_successful"
+    assert mock_config_entry.unique_id == "192.168.1.200:8044"
+    assert mock_config_entry.data[CONF_HOST] == "192.168.1.200"
+    assert mock_config_entry.data[CONF_PORT] == 8044
+
+
+async def test_reconfigure_flow_collision_aborts(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_async_unraid_client,
+    mock_websocket_client,
+) -> None:
+    """Test reconfiguring to an address owned by another config entry aborts."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    other_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Unraid (other-server)",
+        data={CONF_HOST: "192.168.1.200", CONF_PORT: 8043},
+        unique_id="192.168.1.200:8043",
+        entry_id="other_entry_id",
+    )
+    other_entry.add_to_hass(hass)
+
+    with (
+        patch(
+            "custom_components.unraid_management_agent.UnraidClient",
+            return_value=mock_async_unraid_client,
+        ),
+        patch(
+            "custom_components.unraid_management_agent.UnraidWebSocketClient",
+            return_value=mock_websocket_client,
+        ),
+    ):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    original_unique_id = mock_config_entry.unique_id
+    original_host = mock_config_entry.data[CONF_HOST]
+
+    result = await mock_config_entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+
+    mock_client = MagicMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+    mock_client.get_system_info = AsyncMock(return_value=mock_system_info())
+
+    with patch(
+        "custom_components.unraid_management_agent.config_flow.UnraidClient",
+        return_value=mock_client,
+    ):
+        result2 = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_HOST: "192.168.1.200",
+                CONF_PORT: 8043,
+                CONF_ENABLE_WEBSOCKET: True,
+            },
+        )
+        await hass.async_block_till_done()
+
+    assert result2["type"] is FlowResultType.ABORT
+    assert result2["reason"] == "already_configured"
+    assert mock_config_entry.unique_id == original_unique_id
+    assert mock_config_entry.data[CONF_HOST] == original_host
