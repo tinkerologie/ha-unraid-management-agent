@@ -47,6 +47,7 @@
     },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
+      "not_ipv4_address": "Not an IPv4 address.",
       "unique_id_mismatch": "The server at this address has a different unique ID. Create a new entry instead.",
       "reauth_successful": "[%key:common::config_flow::abort::reauth_successful%]"
     },
