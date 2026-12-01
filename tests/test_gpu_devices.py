@@ -418,7 +418,7 @@ async def test_gpu_device_info_falls_back_to_server_when_server_missing(
 
     info = build_gpu_device_info(coordinator, 0, "NVIDIA GeForce RTX 3070")
 
-    assert info == {"identifiers": {(DOMAIN, ENTRY_ID)}}
+    assert info == dr.DeviceInfo(identifiers={(DOMAIN, ENTRY_ID)})
 
 
 async def test_gpu_device_info_without_data_uses_the_index(
@@ -436,12 +436,12 @@ async def test_gpu_device_info_without_data_uses_the_index(
 
     info = build_gpu_device_info(coordinator, 3, "GPU 3")
 
-    assert info == {
-        "identifiers": {(DOMAIN, f"{ENTRY_ID}_gpu_index_3")},
-        "parent_device_id": server.id,
-        "translation_key": "gpu",
-        "translation_placeholders": {"name": "GPU 3"},
-    }
+    assert info == dr.ChildDeviceInfo(
+        identifiers={(DOMAIN, f"{ENTRY_ID}_gpu_index_3")},
+        parent_device_id=server.id,
+        translation_key="gpu",
+        translation_placeholders={"name": "GPU 3"},
+    )
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")

@@ -552,7 +552,7 @@ async def test_pool_device_info_falls_back_to_server(hass: HomeAssistant) -> Non
     coordinator.hass = hass
     coordinator.config_entry = entry
     info = build_zfs_pool_device_info(coordinator, "flash")
-    assert info == {"identifiers": {(DOMAIN, ENTRY_ID)}}
+    assert info == dr.DeviceInfo(identifiers={(DOMAIN, ENTRY_ID)})
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
