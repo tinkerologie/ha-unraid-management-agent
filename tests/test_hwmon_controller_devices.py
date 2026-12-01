@@ -401,7 +401,7 @@ async def test_controller_device_info_falls_back_to_server(
     coordinator.hass = hass
     coordinator.config_entry = entry
     info = build_hwmon_controller_device_info(coordinator, "octo", SERIAL_A, "Octo")
-    assert info == {"identifiers": {(DOMAIN, ENTRY_ID)}}
+    assert info == dr.DeviceInfo(identifiers={(DOMAIN, ENTRY_ID)})
 
 
 def test_controller_helpers() -> None:

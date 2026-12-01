@@ -689,7 +689,7 @@ async def test_without_server_device_entities_stay_on_the_server(
     entry = _all_devices_on(hass)
     coordinator = MagicMock(hass=hass, config_entry=entry, data=None)
     registry = dr.async_get(hass)
-    server_info = {"identifiers": {SERVER}}
+    server_info = dr.DeviceInfo(identifiers={SERVER})
 
     assert is_group_device_enabled(coordinator, "nonexistent") is False
     assert async_get_or_create_group_device(coordinator, DOCKER_DEVICE) is None

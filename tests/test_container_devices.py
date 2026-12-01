@@ -176,7 +176,7 @@ async def test_container_device_falls_back_to_server_when_server_missing(
 
     info = build_container_device_info(coordinator, "plex")
 
-    assert info == {"identifiers": {(DOMAIN, ENTRY_ID)}}
+    assert info == dr.DeviceInfo(identifiers={(DOMAIN, ENTRY_ID)})
 
 
 @pytest.mark.usefixtures(
