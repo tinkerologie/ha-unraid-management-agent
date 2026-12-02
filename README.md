@@ -1,5 +1,6 @@
 # Unraid Management Agent Home Assistant Integration
 
+<!-- ha-marketplace:exclude-start -->
 <!-- BADGES:START -->
 
 [![Marketplace and HACS](https://img.shields.io/badge/Marketplace%20%7C%20HACS-Default-orange.svg)](https://www.hacs.xyz/docs/marketplace/)
@@ -9,11 +10,16 @@
 [![License](https://img.shields.io/github/license/tinkerologie/ha-unraid-management-agent)](./LICENSE)
 
 <!-- BADGES:END -->
+<!-- ha-marketplace:exclude-end -->
 
 This integration connects Home Assistant to the [Unraid Management Agent](https://github.com/tinkerologie/unraid-management-agent) on your Unraid server.
 Use it to monitor the server, control its resources, and show its data on Home Assistant dashboards.
 
+<!-- ha-marketplace:exclude-start -->
+
 [Install](#installation) · [Connect a server](#configuration) · [Add dashboard cards](#dashboard-cards) · [Troubleshoot](#troubleshooting)
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Requirements
 
@@ -23,6 +29,8 @@ Use it to monitor the server, control its resources, and show its data on Home A
 
 Open `http://<unraid-ip>:8043/api/v1/health` in a browser. The response must include `"status": "ok"`.
 Use your server address and the agent port.
+
+<!-- ha-marketplace:exclude-start -->
 
 ## Installation
 
@@ -53,6 +61,8 @@ gh release verify-asset "$tag" unraid_management_agent.zip --repo tinkerologie/h
 ```
 
 HACS uses the ZIP file with this name. An older release without the ZIP can fail to install.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
@@ -381,6 +391,8 @@ automation:
 2. Check the card type against the [card table](#select-an-individual-card).
 3. Reload the browser page without the cache.
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Development
 
 The coordinator reads the agent API and receives WebSocket events.
@@ -397,6 +409,8 @@ Run the commands from the repository root.
 
 The first command formats and checks the code. The second runs the tests. The third starts a local Home Assistant instance.
 See [Contributing](CONTRIBUTING.md) for setup instructions and contribution requirements.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## License
 
