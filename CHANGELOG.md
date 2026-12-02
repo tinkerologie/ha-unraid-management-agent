@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.0] — 2026-12-03
+
 ### Fixed
 
 - Abort IPv6 zeroconf discoveries with `not_ipv4_address` to prevent duplicate discovery flows on dual-stack networks, and update `unique_id` cleanly when changing host or port during reconfiguration (#308).
