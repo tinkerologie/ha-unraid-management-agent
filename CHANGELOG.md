@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.1] — 2026-12-13
+
 ### Changed
 
 - Raise Home Assistant 2026.12's `UpdateFailedUnreachable` in `UnraidDataUpdateCoordinator._async_update_data` when the Unraid server is unreachable (`AgentUnavailableError`, connection errors, or timeouts) so unreachable states log at `INFO` level per the `log-when-unavailable` Quality Scale rule, and align minimum/dev Home Assistant targets with `2026.12.x` (#332).
