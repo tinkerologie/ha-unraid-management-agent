@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Raise Home Assistant 2026.12's `UpdateFailedUnreachable` in `UnraidDataUpdateCoordinator._async_update_data` when the Unraid server is unreachable (`AgentUnavailableError`, connection errors, or timeouts) so unreachable states log at `INFO` level per the `log-when-unavailable` Quality Scale rule, and align minimum/dev Home Assistant targets with `2026.12.x` (#332).
+- Define `ISSUE_KEYS_TO_REDACT` in `diagnostics.py` to redact sensitive fields from persistent repair issue payloads in Home Assistant diagnostics (HA Core 2027.1+ support) (#332).
+- Add Home Assistant Marketplace `categories` (`computers_network.nas_servers`, `computers_network.monitoring`) and `connectivity` (`network`) metadata to `manifest.json` (#332).
+
+### Fixed
+
+- Fix Ruff import-sorting and unused `# noqa` warnings in `script/ha_dev_blog/watch.py` and `script/ha_dev_blog/test_watch.py` so `./script/check` passes cleanly (#332).
+- Convert `gpu_device_keys(items).values()` to a `set` in `presence.py` to satisfy strict `mypy` type checking and ensure O(1) device membership lookups (#332).
+
 ## [2026.12.0] — 2026-12-03
 
 ### Fixed

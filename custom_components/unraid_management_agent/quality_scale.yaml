@@ -85,7 +85,7 @@ rules:
     comment: "@ruaan-deysel in manifest.json codeowners"
   log-when-unavailable:
     status: done
-    comment: Logs unavailability once with recovery message
+    comment: Logs unavailability once with recovery message and raises UpdateFailedUnreachable (HA 2026.12+) for unreachable servers
   parallel-updates:
     status: done
     comment: PARALLEL_UPDATES = 0 in all platform files
@@ -109,7 +109,7 @@ rules:
     comment: All entities grouped under single Unraid device with proper DeviceInfo
   diagnostics:
     status: done
-    comment: diagnostics.py with redacted config and coordinator data
+    comment: diagnostics.py with redacted config, coordinator data, and ISSUE_KEYS_TO_REDACT for repair issues
   discovery:
     status: done
     comment: >

@@ -11,7 +11,10 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.unraid_management_agent import (
@@ -35,6 +38,9 @@ from custom_components.unraid_management_agent.api.events import (
     ZFSPoolUpdateEvent,
     ZFSSnapshotUpdateEvent,
 )
+from custom_components.unraid_management_agent.api.exceptions import (
+    UnraidConnectionError,
+)
 from custom_components.unraid_management_agent.api.models import (
     NotificationCounts,
     NotificationOverview,
@@ -52,6 +58,7 @@ from custom_components.unraid_management_agent.coordinator import (
 from custom_components.unraid_management_agent.entity import UnraidBaseEntity
 from custom_components.unraid_management_agent.telemetry.reconciler import (
     PARITY_HISTORY_INTERVAL,
+    AgentUnavailableError,
 )
 from custom_components.unraid_management_agent.telemetry.state import (
     call_recording_reads,
@@ -2715,7 +2722,9 @@ class TestCoordinatorAPIErrorHandling:
     @pytest.mark.asyncio
     async def test_api_error_logs_warning_once(self, coordinator) -> None:
         """Test an unexpected error during the update logs a warning once."""
-        from homeassistant.helpers.update_coordinator import UpdateFailed
+        from homeassistant.helpers.update_coordinator import (
+            UpdateFailed,
+        )
 
         # Setup valid API responses
         coordinator.client.get_system_info = AsyncMock(
@@ -3464,3 +3473,47 @@ def test_recording_reads_nests_and_writes_return_the_result() -> None:
     assert call_recording_writes(data, write) == ("done", {"array"})
     # Writes to other instances, such as copies, are not recorded
     assert call_recording_writes(UnraidData(), write) == ("done", set())
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        AgentUnavailableError("core endpoints unavailable"),
+        UnraidConnectionError("connection refused"),
+        TimeoutError("timed out"),
+    ],
+)
+async def test_coordinator_raises_update_failed_unreachable_on_connectivity_errors(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_async_unraid_client: MagicMock,
+    raised: Exception,
+) -> None:
+    """Coordinator raises UpdateFailedUnreachable for unreachable/timeout errors."""
+    coordinator = UnraidDataUpdateCoordinator(
+        hass, mock_config_entry, mock_async_unraid_client, enable_websocket=False
+    )
+    coordinator._telemetry.refresh = AsyncMock(side_effect=raised)
+
+    with pytest.raises(UpdateFailedUnreachable):
+        await coordinator._async_update_data()
+
+    assert coordinator._unavailable_logged is True
+    assert coordinator.consecutive_failed_updates == 1
+
+
+async def test_coordinator_raises_plain_update_failed_on_unexpected_errors(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """Non-connectivity errors raise UpdateFailed rather than UpdateFailedUnreachable."""
+    coordinator = UnraidDataUpdateCoordinator(
+        hass, mock_config_entry, mock_async_unraid_client, enable_websocket=False
+    )
+    coordinator._telemetry.refresh = AsyncMock(side_effect=RuntimeError("boom"))
+
+    with pytest.raises(UpdateFailed) as exc_info:
+        await coordinator._async_update_data()
+
+    assert type(exc_info.value) is UpdateFailed

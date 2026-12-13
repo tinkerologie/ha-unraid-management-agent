@@ -100,7 +100,7 @@ def device_presence(
         return _membership(identifier[len(vm_prefix) :], keys)
     if identifier.startswith(gpu_prefix := gpu_device_identifier(entry_id, "")):
         items = gpus(data).items
-        keys = gpu_device_keys(items).values() if items is not None else None
+        keys = set(gpu_device_keys(items).values()) if items is not None else None
         return _membership(identifier[len(gpu_prefix) :], keys)
     if identifier.startswith(container_prefix := f"{entry_id}_container_"):
         items = containers(data).items

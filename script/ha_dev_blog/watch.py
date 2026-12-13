@@ -5,16 +5,16 @@
 from __future__ import annotations
 
 import argparse
+import json
+import re
+import sys
+import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-import json
 from pathlib import Path
-import re
-import sys
 from typing import Any
-import urllib.request
-import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "custom_components" / "unraid_management_agent"
@@ -220,7 +220,7 @@ def main() -> int:
         ]
         scan(args.days, existing, args.out)
     except (OSError, ValueError, ET.ParseError) as err:
-        print(f"Cannot scan Home Assistant developer blog: {err}", file=sys.stderr)  # noqa: T201 - CLI error reporting
+        print(f"Cannot scan Home Assistant developer blog: {err}", file=sys.stderr)
         return 1
     return 0
 

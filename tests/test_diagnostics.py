@@ -8,6 +8,8 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.unraid_management_agent.coordinator import UnraidData
 from custom_components.unraid_management_agent.diagnostics import (
+    ISSUE_KEYS_TO_REDACT,
+    TO_REDACT,
     _serialize_data,
     async_get_config_entry_diagnostics,
 )
@@ -147,3 +149,10 @@ def test_serialize_data_nested() -> None:
     result = _serialize_data(nested)
 
     assert result == {"list": [1, 2, {"nested": "value"}], "dict": {"inner": [3, 4]}}
+
+
+def test_issue_keys_to_redact_covers_sensitive_fields() -> None:
+    """Test ISSUE_KEYS_TO_REDACT includes core sensitive keys for HA 2027.1+ diagnostics."""
+    for key in ("api_token", "host", "port", "ip", "ip_address", "password", "secret"):
+        assert key in ISSUE_KEYS_TO_REDACT
+        assert key in TO_REDACT

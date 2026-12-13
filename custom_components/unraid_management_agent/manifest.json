@@ -2,8 +2,13 @@
   "domain": "unraid_management_agent",
   "name": "Unraid Management Agent",
   "after_dependencies": ["http", "frontend", "lovelace"],
+  "categories": [
+    "computers_network.nas_servers",
+    "computers_network.monitoring"
+  ],
   "codeowners": ["@ruaan-deysel"],
   "config_flow": true,
+  "connectivity": ["network"],
   "dependencies": [],
   "documentation": "https://github.com/tinkerologie/ha-unraid-management-agent",
   "integration_type": "device",
