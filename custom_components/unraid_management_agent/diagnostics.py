@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_API_TOKEN, CONF_HOST, CONF_PORT
@@ -41,6 +41,23 @@ TO_REDACT = {
     "channels",
     # NUT upsc output per device: serials, SNMP device addresses
     "raw_variables",
+}
+
+# Keys redacted from persistent repair issue placeholders and data in
+# Home Assistant diagnostics (supported in Home Assistant Core 2027.1+).
+ISSUE_KEYS_TO_REDACT: Final[set[str]] = {
+    CONF_API_TOKEN,
+    CONF_HOST,
+    CONF_PORT,
+    "host",
+    "hostname",
+    "ip",
+    "ip_address",
+    "email",
+    "password",
+    "api_key",
+    "token",
+    "secret",
 }
 
 

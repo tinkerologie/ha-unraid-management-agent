@@ -9,16 +9,21 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+    UpdateFailedUnreachable,
+)
 from homeassistant.util import dt as dt_util
 
 from .api import UnraidClient
 from .api.events import WebSocketEvent, parse_event
-from .api.exceptions import UnraidAuthenticationError
+from .api.exceptions import UnraidAuthenticationError, UnraidConnectionError
 from .api.websocket import UnraidWebSocketClient
 from .collection import collection_mode as agent_collection_mode
 from .collection import subscription_topics
@@ -440,7 +445,7 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
                 )
                 self._unavailable_logged = True
             self._record_failed_update()
-            raise UpdateFailed(
+            raise UpdateFailedUnreachable(
                 translation_domain=DOMAIN,
                 translation_key="api_error",
             ) from err
@@ -450,7 +455,20 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
                 translation_domain=DOMAIN,
                 translation_key="auth_failed",
             ) from err
-
+        except (
+            UnraidConnectionError,
+            TimeoutError,
+            aiohttp.ClientError,
+            OSError,
+        ) as err:
+            if not self._unavailable_logged:
+                _LOGGER.warning("Unraid server is unreachable: %s", err)
+                self._unavailable_logged = True
+            self._record_failed_update()
+            raise UpdateFailedUnreachable(
+                translation_domain=DOMAIN,
+                translation_key="api_error",
+            ) from err
         except Exception as err:
             # Log unavailable only once
             if not self._unavailable_logged:
