@@ -85,8 +85,8 @@ export class UnraidServerCard extends BaseUnraidCard {
         : `${netSpeedNum} Mbps`
       : "";
 
-    const rxRate = formatDataRate(primaryIface?.rx);
-    const txRate = formatDataRate(primaryIface?.tx);
+    const rxRate = formatDataRate(primaryIface?.rx, this.hass?.locale);
+    const txRate = formatDataRate(primaryIface?.tx, this.hass?.locale);
     const rxText = rxRate === "--" ? "" : rxRate;
     const txText = txRate === "--" ? "" : txRate;
     const netTrafficText = rxText && txText ? `↓ ${rxText} • ↑ ${txText}` : netSpeedText || "Active";

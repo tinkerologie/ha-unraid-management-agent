@@ -377,7 +377,7 @@ export class UnraidStorageCard extends BaseUnraidCard {
         lastCheckDate!.attributes?.result && lastCheckDate!.attributes.result !== "Completed"
           ? ` (${lastCheckDate!.attributes.result})`
           : "";
-      historyText = `Last check: ${formatFriendlyDateTime(lastCheckDate!.state)}${resultSuffix}`;
+      historyText = `Last check: ${formatFriendlyDateTime(lastCheckDate!.state, this.hass?.locale, this.hass?.config?.time_zone)}${resultSuffix}`;
     } else if (validity === "valid") {
       historyText = "Parity healthy";
     }

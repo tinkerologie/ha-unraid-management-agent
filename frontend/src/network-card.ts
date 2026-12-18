@@ -101,8 +101,8 @@ export class UnraidNetworkCard extends BaseUnraidCard {
                 const speedVal = iface.speed?.state || (iface.link?.attributes?.speed_mbps as string | number | undefined) || (iface.rx?.attributes?.network_speed as number | undefined);
                 const speedText = this.formatSpeed(speedVal != null ? String(speedVal) : undefined);
 
-                const rxRate = formatDataRate(iface.rx);
-                const txRate = formatDataRate(iface.tx);
+                const rxRate = formatDataRate(iface.rx, this.hass?.locale);
+                const txRate = formatDataRate(iface.tx, this.hass?.locale);
                 const totalRx = (iface.rx?.attributes?.total_received as string) || "";
                 const totalTx = (iface.tx?.attributes?.total_sent as string) || "";
 
