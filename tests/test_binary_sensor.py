@@ -53,6 +53,15 @@ def test_is_array_started_no_array():
     assert _is_array_started(coordinator) is False
 
 
+def test_is_array_started_null_state():
+    """Test _is_array_started treats a null array state as not started."""
+    coordinator = MagicMock()
+    coordinator.data = UnraidData()
+    coordinator.data.array = MagicMock()
+    coordinator.data.array.state = None
+    assert _is_array_started(coordinator) is False
+
+
 def test_is_array_started_stopped():
     """Test _is_array_started when array is stopped."""
     coordinator = MagicMock()

@@ -473,9 +473,9 @@ class UnraidResourceIconView(HomeAssistantView):
             hdrs.CACHE_CONTROL: _IMMUTABLE if versioned else _REVALIDATE,
             hdrs.X_CONTENT_TYPE_OPTIONS: "nosniff",
             hdrs.CONTENT_SECURITY_POLICY: "default-src 'none'",
-            # Icons are for Home Assistant's own pages; other sites cannot embed
-            # them (or probe which tokens are valid) cross-origin
-            hdrs.CROSS_ORIGIN_RESOURCE_POLICY: "same-origin",
+            # No Cross-Origin-Resource-Policy: Home Assistant Cast and other
+            # frontends served from another origin must load these images; the
+            # per-entry token already gates access
         }
         if etag:
             headers[hdrs.ETAG] = f'"{etag}"'
