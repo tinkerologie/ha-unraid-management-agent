@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replace raw-pixel inline paddings on Docker, VM, and share controls with shared token-backed classes, and align token fallbacks (font size, font weight) with Home Assistant's defaults (#339).
 - Format dashboard card timestamps, data sizes, transfer rates, ZFS ARC maximum, and GPU energy with the user's Home Assistant profile settings (`hass.locale` `language`, `number_format`, `time_format`, and `time_zone`), matching Home Assistant's own cards, and fall back to the browser locale when `hass.locale` is unavailable (#340).
 
+### Fixed
+
+- Container and VM switches no longer fail to load when the Management Agent reports a container or VM without a state; such resources show as off (#341, #342).
+
 ### Security
 
 - The icon proxy authenticates with an opaque per-config-entry token (constant-time check, rotated on every reload and restart), serves only PNG, JPEG, WebP, GIF and ICO icons up to 2 MiB (never SVG) with `X-Content-Type-Options: nosniff`, and keeps the tokenised picture URLs out of recorder history (#341).

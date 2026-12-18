@@ -11,8 +11,10 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.unraid_management_agent.api.models import (
     ActionResponse,
+    ContainerInfo,
     RemoteShare,
     UnassignedInfo,
+    VMInfo,
 )
 from custom_components.unraid_management_agent.const import DOMAIN
 
@@ -1633,3 +1635,45 @@ class TestRemoteShareSwitch:
 
         with pytest.raises(HomeAssistantError):
             await switch.async_turn_off()
+
+
+@pytest.mark.usefixtures(
+    "mock_unraid_client_class",
+    "mock_unraid_websocket_client_class",
+)
+async def test_container_and_vm_switches_tolerate_null_state(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_async_unraid_client,
+) -> None:
+    """A container or VM reported without a state is off, not a crash."""
+    mock_async_unraid_client.list_containers.return_value = [
+        ContainerInfo.model_validate({"id": "c1", "name": "ghost", "state": None})
+    ]
+    mock_async_unraid_client.list_vms.return_value = [
+        VMInfo.model_validate({"id": "v1", "name": "limbo", "state": None})
+    ]
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    container = hass.states.get("switch.unraid_test_container_ghost")
+    vm = hass.states.get("switch.unraid_test_vm_limbo")
+    assert container is not None
+    assert container.state == STATE_OFF
+    assert container.attributes["status"] == "stopped"
+    assert vm is not None
+    assert vm.state == STATE_OFF
+
+    # Optimistic states survive a refresh that still has no state
+    for entity_id in (container.entity_id, vm.entity_id):
+        await hass.services.async_call(
+            "switch", "turn_on", {"entity_id": entity_id}, blocking=True
+        )
+    coordinator = mock_config_entry.runtime_data.coordinator
+    coordinator.async_set_updated_data(coordinator.data)
+    await hass.async_block_till_done()
+
+    for entity_id in (container.entity_id, vm.entity_id):
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == STATE_ON

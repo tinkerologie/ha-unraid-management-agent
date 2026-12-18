@@ -180,7 +180,9 @@ class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
         if self._optimistic_state is not None:
             container = self._find_container()
             if container:
-                actual_running = getattr(container, "state", "").lower() == "running"
+                actual_running = (
+                    getattr(container, "state", None) or ""
+                ).lower() == "running"
                 if actual_running == self._optimistic_state:
                     self._optimistic_state = None
         super()._handle_coordinator_update()
@@ -203,7 +205,7 @@ class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
 
         container = self._find_container()
         if container:
-            state = getattr(container, "state", "").lower()
+            state = (getattr(container, "state", None) or "").lower()
             return state == "running"
         return False
 
@@ -214,7 +216,7 @@ class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
         if not container:
             return {}
 
-        state = getattr(container, "state", "").lower()
+        state = (getattr(container, "state", None) or "").lower()
 
         # Convert PortMapping objects to JSON-serializable format
         ports = getattr(container, "ports", None)
@@ -334,7 +336,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
         if self._optimistic_state is not None:
             vm = self._find_vm()
             if vm:
-                actual_running = getattr(vm, "state", "").lower() == "running"
+                actual_running = (getattr(vm, "state", None) or "").lower() == "running"
                 if actual_running == self._optimistic_state:
                     self._optimistic_state = None
         super()._handle_coordinator_update()
@@ -376,7 +378,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
 
         vm = self._find_vm()
         if vm:
-            state = getattr(vm, "state", "").lower()
+            state = (getattr(vm, "state", None) or "").lower()
             return state == "running"
         return False
 
@@ -387,7 +389,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
         if not vm:
             return {}
 
-        state = getattr(vm, "state", "").lower()
+        state = (getattr(vm, "state", None) or "").lower()
 
         # Format CPU percentages
         guest_cpu = getattr(vm, "guest_cpu_percent", None)
