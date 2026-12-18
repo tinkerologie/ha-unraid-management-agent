@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Show each Docker container's Unraid icon as the `entity_picture` of its container switch, autostart switch and container update entity, in both default and per-container device modes, on Management Agent v2026.12.03 or later. Local icons are served through a new Home Assistant icon proxy (`/api/unraid_management_agent/icon/...`) so browsers never need the agent's API token and icons load over remote access; containers with only an external `http(s)` icon URL use that URL. Older agents and icon-less containers keep their MDI icons, and update entities keep the brand icon (#341).
+- Show Docker container and VM resource icons (`entity_picture`) in the Docker card (24px in grid tiles, 28px in list rows) and VM card (28px), beside the existing status dot. Only `http(s)` URLs and the integration's own `/api/unraid_management_agent/icon/...` proxy path are rendered; icons that fail to load fall back to the status dot and are retried after 5 minutes (#343).
 - Vendored client: optional `icon_url`, `has_local_icon` and `icon_hash` on `ContainerInfo` and `UnraidClient.get_docker_icon()` (raster-only, 2 MiB cap, ETag revalidation) (#341).
 
 ### Changed

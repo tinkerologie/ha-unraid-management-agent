@@ -666,6 +666,23 @@ export const dashboardCardStyles = [
       border-radius: 2px;
     }
 
+    /* Docker and VM resource icons (entity_picture) beside the status dot */
+    .resource-icon {
+      object-fit: contain;
+      border-radius: var(--ha-border-radius-sm, 4px);
+      flex-shrink: 0;
+    }
+
+    .resource-icon-grid {
+      inline-size: 24px;
+      block-size: 24px;
+    }
+
+    .resource-icon-row {
+      inline-size: 28px;
+      block-size: 28px;
+    }
+
     /* Section divider */
     .divider {
       height: 1px;
