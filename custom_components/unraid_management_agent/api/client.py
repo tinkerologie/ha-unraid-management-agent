@@ -455,7 +455,7 @@ class UnraidClient:
         session = await self._ensure_session()
         headers = dict(self._headers)
         if etag:
-            headers["If-None-Match"] = f'"{etag}"'
+            headers[aiohttp.hdrs.IF_NONE_MATCH] = f'"{etag}"'
 
         try:
             async with (
@@ -481,7 +481,7 @@ class UnraidClient:
                         error_code="REQUEST_FAILED",
                         status_code=response.status,
                     )
-                declared = response.headers.get("Content-Length", "")
+                declared = response.headers.get(aiohttp.hdrs.CONTENT_LENGTH, "")
                 if declared.isdigit() and int(declared) > MAX_RESOURCE_ICON_BYTES:
                     msg = "Icon size is out of bounds"
                     raise UnraidAPIError(msg, error_code=INVALID_ICON)
@@ -493,12 +493,12 @@ class UnraidClient:
                         raise UnraidAPIError(msg, error_code=INVALID_ICON)
                 content = bytes(body)
                 content_type = validate_resource_icon(
-                    response.headers.get("Content-Type"), content
+                    response.headers.get(aiohttp.hdrs.CONTENT_TYPE), content
                 )
                 return ResourceIcon(
                     content=content,
                     content_type=content_type,
-                    etag=_unquote_etag(response.headers.get("ETag")),
+                    etag=_unquote_etag(response.headers.get(aiohttp.hdrs.ETAG)),
                 )
         except aiohttp.ClientError as e:
             raise UnraidConnectionError(

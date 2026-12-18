@@ -331,6 +331,7 @@ async def test_icon_proxy_serves_local_icon(
     assert await response.read() == PNG
     assert response.headers["Content-Type"] == "image/png"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
     assert response.headers["ETag"] == f'"{PLEX_HASH}"'
     # The URL changes with the hash, so this response never changes
     assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
@@ -361,6 +362,7 @@ async def test_icon_proxy_revalidates_without_matching_version(
     assert response.status == HTTPStatus.NOT_MODIFIED
     assert await response.read() == b""
     assert response.headers["ETag"] == f'"{PLEX_HASH}"'
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
     assert mock_async_unraid_client.get_docker_icon.await_count == 1
 
     # A different copy in the browser gets the current bytes

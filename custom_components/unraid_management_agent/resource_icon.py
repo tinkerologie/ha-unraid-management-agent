@@ -459,13 +459,16 @@ class UnraidResourceIconView(HomeAssistantView):
             and request.query.get("v") == icon_hash
             and etag in (None, icon_hash)
         )
-        headers = {
-            "Cache-Control": _IMMUTABLE if versioned else _REVALIDATE,
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'",
+        headers: dict[str, str] = {
+            hdrs.CACHE_CONTROL: _IMMUTABLE if versioned else _REVALIDATE,
+            hdrs.X_CONTENT_TYPE_OPTIONS: "nosniff",
+            hdrs.CONTENT_SECURITY_POLICY: "default-src 'none'",
+            # Icons are for Home Assistant's own pages; other sites cannot embed
+            # them (or probe which tokens are valid) cross-origin
+            hdrs.CROSS_ORIGIN_RESOURCE_POLICY: "same-origin",
         }
         if etag:
-            headers["ETag"] = f'"{etag}"'
+            headers[hdrs.ETAG] = f'"{etag}"'
         return headers
 
     def _not_modified(
