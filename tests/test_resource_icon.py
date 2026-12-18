@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import timedelta
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -42,6 +44,7 @@ from custom_components.unraid_management_agent.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.unraid_management_agent.resource_icon import (
+    ICON_PROXY_URL,
     UnraidResourceIconView,
 )
 from custom_components.unraid_management_agent.switch import (
@@ -1042,3 +1045,15 @@ async def test_diagnostics_redact_vm_icon_url(
     assert windows["icon_url"] == "**REDACTED**"
     assert windows["icon_hash"] == WIN_HASH
     assert windows["has_local_icon"] is True
+
+
+def test_frontend_proxy_prefix_matches_icon_proxy_url() -> None:
+    """The cards' URL allowlist accepts exactly the proxy URLs we emit."""
+    source = (
+        Path(__file__).parents[1] / "frontend" / "src" / "resource-icon.ts"
+    ).read_text(encoding="utf-8")
+    match = re.search(r'^const PROXY_PREFIX = "([^"]+)";$', source, re.MULTILINE)
+    assert match is not None, "PROXY_PREFIX not found in resource-icon.ts"
+
+    url = ICON_PROXY_URL.format(entry_id="entry", kind="docker", resource_id="plex")
+    assert url == f"{match[1]}entry/docker/plex"
