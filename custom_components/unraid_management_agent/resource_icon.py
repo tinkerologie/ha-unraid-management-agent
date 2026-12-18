@@ -20,7 +20,7 @@ import secrets
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urlencode, urlsplit
@@ -32,7 +32,7 @@ from homeassistant.helpers.http import HomeAssistantView
 from homeassistant.util.hass_dict import HassKey
 
 from .api import ResourceIcon, UnraidAPIError, UnraidClient, UnraidNotFoundError
-from .api.icons import validate_resource_icon
+from .api.icons import valid_icon_hash, validate_resource_icon
 from .const import DOMAIN
 
 if TYPE_CHECKING:
@@ -50,7 +50,6 @@ ICON_CACHE_MAX_BYTES: Final = 16 * 1024 * 1024
 
 _MAX_RESOURCE_ID_LENGTH: Final = 255
 _MAX_ICON_URL_LENGTH: Final = 2048
-_ICON_HASH_PATTERN: Final = re.compile(r"[0-9a-f]{1,64}")
 _VM_ID_PATTERN: Final = re.compile(r"[0-9a-f]{32}")
 _IMMUTABLE: Final = "private, max-age=31536000, immutable"
 _REVALIDATE: Final = "private, no-cache"
@@ -126,10 +125,7 @@ ICON_SOURCES: dict[str, UnraidIconSource] = {
 
 
 def _icon_hash(resource: Any) -> str | None:
-    value = getattr(resource, "icon_hash", None)
-    if isinstance(value, str) and _ICON_HASH_PATTERN.fullmatch(value):
-        return value
-    return None
+    return valid_icon_hash(getattr(resource, "icon_hash", None))
 
 
 def _has_local_icon(resource: Any) -> bool:
@@ -280,8 +276,7 @@ def _browser_etag(header: str | None) -> str | None:
     """Return the single ETag a browser revalidates with, if valid."""
     if not header or "," in header:
         return None
-    value = header.strip().removeprefix("W/").strip('"')
-    return value if _ICON_HASH_PATTERN.fullmatch(value) else None
+    return valid_icon_hash(header.strip().removeprefix("W/").strip('"'))
 
 
 def _loaded_entry(hass: HomeAssistant, entry_id: str) -> UnraidConfigEntry | None:
@@ -353,6 +348,8 @@ class UnraidResourceIconView(HomeAssistantView):
             icon = await source.fetch(entry.runtime_data.client, resource_id, etag)
             if icon is not None:
                 validate_resource_icon(icon.content_type, icon.content)
+                # Sources are pluggable: never cache or echo a malformed ETag
+                icon = replace(icon, etag=valid_icon_hash(icon.etag))
         except UnraidNotFoundError:
             return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
         except UnraidAPIError as err:

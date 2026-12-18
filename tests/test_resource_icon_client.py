@@ -95,6 +95,27 @@ async def test_get_docker_icon_revalidates_with_etag(
 
 
 @pytest.mark.parametrize(
+    "etag",
+    ['"not a hash"', '"<script>"', '"ABCDEF0123456789"', '"' + "a" * 65 + '"', '""'],
+    ids=["spaces", "markup", "upper-case", "too-long", "empty"],
+)
+async def test_get_docker_icon_drops_malformed_etag(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, etag: str
+) -> None:
+    """An ETag that is not an icon hash is dropped, never echoed or cached."""
+    aioclient_mock.get(
+        f"{BASE}/docker/plex/icon",
+        content=PNG,
+        headers={"Content-Type": "image/png", "ETag": etag},
+    )
+
+    icon = await _client(hass).get_docker_icon("plex")
+
+    assert icon is not None
+    assert icon.etag is None
+
+
+@pytest.mark.parametrize(
     ("status", "error"),
     [
         (404, UnraidNotFoundError),

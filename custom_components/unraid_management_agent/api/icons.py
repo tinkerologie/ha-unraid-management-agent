@@ -10,11 +10,14 @@ accepted, because it can carry script.
 
 from __future__ import annotations
 
+import re
 from typing import Final
 
 from .exceptions import UnraidAPIError
 
 MAX_RESOURCE_ICON_BYTES: Final = 2 * 1024 * 1024
+# An icon hash (and the agent's unquoted ETag): lowercase hex digest prefix
+ICON_HASH_PATTERN: Final = re.compile(r"[0-9a-f]{1,64}")
 
 # Declared content type -> accepted leading bytes
 _RASTER_SIGNATURES: Final[dict[str, tuple[bytes, ...]]] = {
@@ -61,3 +64,10 @@ def validate_resource_icon(content_type: str | None, content: bytes) -> str:
         msg = "Icon bytes do not match the declared type"
         raise UnraidAPIError(msg, error_code=INVALID_ICON)
     return normalised
+
+
+def valid_icon_hash(value: object) -> str | None:
+    """Return ``value`` if it is a well-formed icon hash, else None."""
+    if isinstance(value, str) and ICON_HASH_PATTERN.fullmatch(value):
+        return value
+    return None

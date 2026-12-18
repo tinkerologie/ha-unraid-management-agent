@@ -582,6 +582,25 @@ async def test_icon_proxy_upstream_failures(
     assert response.headers["Cache-Control"] == "no-store"
 
 
+async def test_icon_proxy_ignores_malformed_upstream_etag(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """A malformed ETag from any icon source is never echoed to browsers."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    mock_async_unraid_client.get_docker_icon.return_value = ResourceIcon(
+        content=PNG, content_type="image/png", etag='bad"\r\nX-Evil: 1'
+    )
+    client = await hass_client_no_auth()
+
+    response = await client.get(f"{ICON_PATH}/plex", params={"token": _token(entry)})
+
+    assert response.status == HTTPStatus.OK
+    assert response.headers["ETag"] == f'"{PLEX_HASH}"'
+    assert "X-Evil" not in response.headers
+
+
 async def test_icon_cache_is_bounded(
     hass: HomeAssistant, mock_async_unraid_client: MagicMock
 ) -> None:

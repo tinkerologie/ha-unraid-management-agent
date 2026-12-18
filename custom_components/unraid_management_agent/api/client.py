@@ -18,7 +18,12 @@ from .exceptions import (
     UnraidTimeoutError,
     UnraidValidationError,
 )
-from .icons import INVALID_ICON, MAX_RESOURCE_ICON_BYTES, validate_resource_icon
+from .icons import (
+    INVALID_ICON,
+    MAX_RESOURCE_ICON_BYTES,
+    valid_icon_hash,
+    validate_resource_icon,
+)
 from .models import (
     ActionResponse,
     AlertHistoryResponse,
@@ -117,11 +122,10 @@ _ICON_CHUNK_BYTES: int = 64 * 1024
 
 
 def _unquote_etag(value: str | None) -> str | None:
-    """Return an ETag header value without its weak prefix and quotes."""
+    """Return an icon ETag without its weak prefix and quotes, if well formed."""
     if not value:
         return None
-    value = value.strip().removeprefix("W/").strip('"')
-    return value or None
+    return valid_icon_hash(value.strip().removeprefix("W/").strip('"'))
 
 
 class UnraidClient:
