@@ -3,7 +3,7 @@ import {
   NETWORK_CARD_TAG,
   NETWORK_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard, formatDataRate } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatDataRate, formatLinkSpeed } from "./dashboard-cards-base";
 import { UnraidNetworkCardEditor } from "./dashboard-cards-editor";
 import { fireEvent } from "./ha-types";
 import {
@@ -31,8 +31,7 @@ export class UnraidNetworkCard extends BaseUnraidCard {
     if (["unavailable", "unknown", "none", "--"].includes(clean)) return "";
     const num = Number(speedStr);
     if (isNaN(num)) return speedStr;
-    if (num >= 1000) return `${num / 1000} Gbps`;
-    return `${num} Mbps`;
+    return formatLinkSpeed(num, this.hass?.locale);
   }
 
   private handleMoreInfo(entityId?: string): void {

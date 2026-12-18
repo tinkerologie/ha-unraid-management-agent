@@ -3,7 +3,7 @@ import {
   UNASSIGNED_DEVICES_CARD_TAG,
   UNASSIGNED_DEVICES_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatStateValue } from "./dashboard-cards-base";
 import { UnraidUnassignedDevicesCardEditor } from "./dashboard-cards-editor";
 import {
   iconTemplate,
@@ -63,7 +63,7 @@ export class UnraidUnassignedDevicesCard extends BaseUnraidCard {
 
       if (prop === "size") {
         item.sizeEntityId = entityId;
-        item.size = `${stateObj.state} ${stateObj.attributes?.unit_of_measurement || ""}`.trim();
+        item.size = `${formatStateValue(stateObj.state, this.hass?.locale) ?? stateObj.state} ${stateObj.attributes?.unit_of_measurement || ""}`.trim();
         item.fsType = stateObj.attributes?.filesystem as string;
       } else if (prop === "usage") {
         const num = parseFloat(stateObj.state);
@@ -72,7 +72,7 @@ export class UnraidUnassignedDevicesCard extends BaseUnraidCard {
         item.mountedEntityId = entityId;
         item.isMounted = stateObj.state === "on" || stateObj.state === "true";
       } else if (prop === "temperature" || prop === "temp") {
-        item.temp = `${stateObj.state}°C`;
+        item.temp = `${formatStateValue(stateObj.state, this.hass?.locale) ?? stateObj.state}°C`;
       }
     }
 

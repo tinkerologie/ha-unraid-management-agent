@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Card colors and status indicators fall back to Home Assistant's semantic `--ha-color-*` tokens when a theme does not set the classic variables, and hover/progress transitions use `--ha-animation-duration-fast`/`--ha-animation-duration-normal` (still disabled under reduced motion) (#339).
 - Replace raw-pixel inline paddings on Docker, VM, and share controls with shared token-backed classes, and align token fallbacks (font size, font weight) with Home Assistant's defaults (#339).
 - Format dashboard card timestamps, data sizes, transfer rates, ZFS ARC maximum, and GPU energy with the user's Home Assistant profile settings (`hass.locale` `language`, `number_format`, `time_format`, and `time_zone`), matching Home Assistant's own cards, and fall back to the browser locale when `hass.locale` is unavailable (#340).
+- Also format Docker container CPU and memory, UPS power, output voltage and energy, server CPU temperature and power, network link speeds, unassigned device size and temperature, and disk temperatures with the user's `hass.locale`, and show at most two fraction digits by default as Home Assistant does (#340).
 
 ### Fixed
 

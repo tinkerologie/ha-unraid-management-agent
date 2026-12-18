@@ -121,6 +121,32 @@ function decimalsIn(raw: string): number {
 }
 
 /**
+ * Format a numeric state or attribute value as Home Assistant formats
+ * numeric states: numbers follow the user's `hass.locale`, and strings keep
+ * the decimals they were written with. Non-numeric text is returned as is,
+ * and missing or unavailable values give undefined.
+ */
+export function formatStateValue(
+  value: string | number | null | undefined,
+  locale?: FrontendLocaleData
+): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "number") return Number.isFinite(value) ? formatNumber(value, locale) : undefined;
+  const raw = value.trim();
+  if (UNAVAILABLE_STATES.includes(raw.toLowerCase())) return undefined;
+  const num = Number(raw);
+  return Number.isFinite(num) ? formatNumber(num, locale, fixedDigits(decimalsIn(raw))) : raw;
+}
+
+/**
+ * Format a link speed reported in Mbit/s as "N Mbps", or "N Gbps" from
+ * 1000 Mbit/s, with the user's `hass.locale`.
+ */
+export function formatLinkSpeed(mbps: number, locale?: FrontendLocaleData): string {
+  return mbps >= 1000 ? `${formatNumber(mbps / 1000, locale)} Gbps` : `${formatNumber(mbps, locale)} Mbps`;
+}
+
+/**
  * Format a data rate entity using the unit it reports, scaled to a readable
  * size. Entities without a unit are treated as MB/s. Numbers follow the
  * user's `hass.locale` when given.
@@ -145,12 +171,16 @@ export function formatDataRate(entity?: HassEntity, locale?: FrontendLocaleData)
  * the number would otherwise be hard to read. Numbers follow the user's
  * `hass.locale` when given.
  */
-export function formatDataSize(entity?: HassEntity, locale?: FrontendLocaleData): string | undefined {
+export function formatDataSize(
+  entity?: HassEntity,
+  locale?: FrontendLocaleData,
+  defaultUnit = ""
+): string | undefined {
   const parsed = numericState(entity);
   if (!parsed) return undefined;
   const { value, raw } = parsed;
   const units = ["B", "kB", "MB", "GB", "TB", "PB"];
-  const unit = String(entity?.attributes?.unit_of_measurement ?? "");
+  const unit = String(entity?.attributes?.unit_of_measurement || defaultUnit);
   let index = units.indexOf(unit);
   if (index < 0) {
     const text = formatNumber(value, locale, fixedDigits(decimalsIn(raw)));

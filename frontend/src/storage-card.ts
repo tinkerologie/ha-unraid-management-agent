@@ -3,7 +3,7 @@ import {
   STORAGE_CARD_TAG,
   STORAGE_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard, formatFriendlyDateTime } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatFriendlyDateTime, formatNumber } from "./dashboard-cards-base";
 import { UnraidStorageCardEditor } from "./dashboard-cards-editor";
 import {
   iconTemplate,
@@ -447,7 +447,7 @@ export class UnraidStorageCard extends BaseUnraidCard {
                     : "var(--unraid-online)"
                   : "var(--unraid-standby)";
 
-                const tempDisplay = hasValidTemp ? `${Math.round(tempNum)}°C` : "--";
+                const tempDisplay = hasValidTemp ? `${formatNumber(Math.round(tempNum), this.hass?.locale)}°C` : "--";
 
                 const healthBadge = disk.health === "unknown"
                   ? html`

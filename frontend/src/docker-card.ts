@@ -3,7 +3,7 @@ import {
   DOCKER_CARD_TAG,
   DOCKER_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatDataSize, formatNumber } from "./dashboard-cards-base";
 import { UnraidDockerCardEditor } from "./dashboard-cards-editor";
 import {
   iconTemplate,
@@ -223,10 +223,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
           cpu?.state && Number.isFinite(parseFloat(cpu.state))
             ? parseFloat(cpu.state)
             : undefined,
-        memoryUsage:
-          mem?.state && mem.state !== "unavailable"
-            ? `${mem.state} ${mem.attributes.unit_of_measurement || "B"}`
-            : undefined,
+        memoryUsage: formatDataSize(mem, this.hass?.locale, "B"),
         hasUpdate: update?.state === "on",
         updateEntityId: update?.entity_id,
       });
@@ -402,7 +399,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                           ${c.name}
                         </span>
                         ${c.cpuPct !== undefined
-                          ? html`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${c.cpuPct}% CPU</span>`
+                          ? html`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${formatNumber(c.cpuPct, this.hass?.locale)}% CPU</span>`
                           : nothing}
                         ${c.memoryUsage
                           ? html`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${c.memoryUsage}</span>`
