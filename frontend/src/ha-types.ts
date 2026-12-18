@@ -39,7 +39,41 @@ export interface FullEntityRegistryEntry extends EntityRegistryEntry {
   disabled_by: string | null;
 }
 
+/**
+ * Mirrors Home Assistant frontend's `NumberFormat` enum (src/data/translation.ts).
+ * Unknown future values are treated like "language", as HA's switch default does.
+ */
+export type NumberFormat =
+  | "language"
+  | "system"
+  | "comma_decimal"
+  | "decimal_comma"
+  | "quote_decimal"
+  | "space_comma"
+  | "none";
+
+/** Mirrors Home Assistant frontend's `TimeFormat` enum ("12" is am_pm, "24" is twenty_four). */
+export type TimeFormat = "language" | "system" | "12" | "24";
+
+/** Mirrors Home Assistant frontend's `TimeZone` enum. */
+export type TimeZoneOption = "local" | "server";
+
+/** The user's profile formatting preferences, exposed by HA as `hass.locale`. */
+export interface FrontendLocaleData {
+  language: string;
+  number_format: NumberFormat;
+  time_format: TimeFormat;
+  date_format?: string;
+  date_format_custom?: string;
+  first_weekday?: string;
+  time_zone?: TimeZoneOption;
+}
+
 export interface HomeAssistant {
+  /** Absent in older HA versions and preview contexts; formatters fall back to the browser locale. */
+  locale?: FrontendLocaleData;
+  /** Only the server time zone is read, for `time_zone: "server"` date formatting. */
+  config?: { time_zone?: string };
   callWS?: <T>(message: { type: string }) => Promise<T>;
   /** HA's optional, undocumented display-name API; validate its result at runtime. */
   formatEntityName?: (entity: HassEntity) => unknown;

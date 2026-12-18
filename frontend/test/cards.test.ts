@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import "../src/index";
 import { UnraidServerCard } from "../src/server-card";
 import { UnraidStorageCard, formatDiskName } from "../src/storage-card";
-import { formatDataRate, formatDataSize } from "../src/dashboard-cards-base";
+import {
+  formatDataRate,
+  formatDataSize,
+  formatFriendlyDateTime,
+  formatNumber,
+} from "../src/dashboard-cards-base";
 import { UnraidSharesCard, formatShareName } from "../src/shares-card";
 import { UnraidDockerCard } from "../src/docker-card";
 import { UnraidUpsCard, formatRuntime } from "../src/ups-card";
@@ -22,7 +27,7 @@ import {
   UnraidServerCardEditor,
   UnraidSharesCardEditor,
 } from "../src/dashboard-cards-editor";
-import type { FullEntityRegistryEntry, HomeAssistant } from "../src/ha-types";
+import type { FrontendLocaleData, FullEntityRegistryEntry, HomeAssistant } from "../src/ha-types";
 
 function createMockHass(): HomeAssistant {
   const hass: HomeAssistant = {
@@ -2450,5 +2455,168 @@ describe("Fans card readings", () => {
     expect(row).toContain("No reading");
     expect(row).not.toContain("unknown");
     card.remove();
+  });
+});
+
+describe("Home Assistant locale formatting", () => {
+  const locale = (overrides: Partial<FrontendLocaleData> = {}): FrontendLocaleData => ({
+    language: "en",
+    number_format: "language",
+    time_format: "language",
+    date_format: "language",
+    first_weekday: "language",
+    time_zone: "server",
+    ...overrides,
+  });
+
+  it("formats numbers with each Home Assistant number_format", () => {
+    const opts = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    expect(formatNumber(1234567.891, locale({ number_format: "comma_decimal" }), opts)).toBe("1,234,567.89");
+    expect(formatNumber(1234567.891, locale({ number_format: "decimal_comma" }), opts)).toBe("1.234.567,89");
+    expect(formatNumber(1234567.891, locale({ number_format: "space_comma" }), opts)).toMatch(/^1[\u00a0\u202f ]234[\u00a0\u202f ]567,89$/);
+    expect(formatNumber(1234567.891, locale({ number_format: "quote_decimal" }), opts)).toMatch(/^1['\u2019]234['\u2019]567\.89$/);
+    expect(formatNumber(1234567.891, locale({ number_format: "none", language: "de" }), opts)).toBe("1234567.89");
+    expect(formatNumber(1234567.891, locale({ language: "de" }), opts)).toBe("1.234.567,89");
+    expect(formatNumber(1234567.891, locale({ number_format: "system", language: "de" }), opts)).toBe(
+      new Intl.NumberFormat(undefined, opts).format(1234567.891)
+    );
+  });
+
+  it("formats data rates and sizes with the user's decimal separator", () => {
+    const entity = (state: string, unit?: string) => ({
+      entity_id: "sensor.x",
+      state,
+      attributes: unit ? { unit_of_measurement: unit } : {},
+      last_changed: "",
+      last_updated: "",
+    });
+    const de = locale({ language: "de" });
+    expect(formatDataRate(entity("316.84", "kbit/s"), de)).toBe("316,8 kbit/s");
+    expect(formatDataRate(entity("2500", "kbit/s"), de)).toBe("2,50 Mbit/s");
+    expect(formatDataRate(entity("12.4", "MiB/s"), de)).toBe("12,40 MiB/s");
+    expect(formatDataRate(entity("0", "kbit/s"), de)).toBe("0 kbit/s");
+    expect(formatDataRate(entity("unavailable", "kbit/s"), de)).toBe("--");
+    expect(formatDataRate(entity("Infinity", "kbit/s"), de)).toBe("--");
+    expect(formatDataSize(entity("27989.377024", "MB"), de)).toBe("28,0 GB");
+    expect(formatDataSize(entity("2500000", "TB"), de)).toBe("2.500,0 PB");
+    expect(formatDataSize(entity("1234.5", "GiB"), de)).toBe("1.234,5 GiB");
+    expect(formatDataSize(entity("1234.5"), de)).toBe("1.234,5");
+    expect(formatDataSize(entity("unknown", "MB"), de)).toBeUndefined();
+    expect(formatDataSize(entity("12.5", "MB"), locale({ number_format: "comma_decimal", language: "de" }))).toBe(
+      "12.5 MB"
+    );
+  });
+
+  it("formats timestamps with the user's time_format and time zone", () => {
+    const ts = "2026-01-13T15:16:00Z";
+    const utc = (o: Partial<FrontendLocaleData>) => formatFriendlyDateTime(ts, locale(o), "UTC");
+    expect(utc({ time_format: "12" })).toMatch(/^Jan 13, 2026, 3:16\s?PM$/);
+    expect(utc({ time_format: "24" })).toBe("Jan 13, 2026, 15:16");
+    expect(utc({ language: "en-US" })).toMatch(/3:16\s?PM$/);
+    expect(utc({ language: "en-GB" })).toBe("13 Jan 2026, 15:16");
+    expect(utc({ language: "de" })).toBe("13. Jan. 2026, 15:16");
+    expect(utc({ language: "de", time_format: "12" })).toMatch(/3:16\sPM$/);
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24" }), "America/New_York")).toBe(
+      "Jan 13, 2026, 10:16"
+    );
+    const browserHour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+    expect(/[AP]M$/.test(utc({ language: "de", time_format: "system" }))).toBe(Boolean(browserHour12));
+  });
+
+  it("uses the browser time zone for time_zone local or a bad server zone", () => {
+    const ts = "2026-01-13T15:16:00Z";
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const inBrowserZone = formatFriendlyDateTime(ts, locale({ time_format: "24" }), browserZone);
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24", time_zone: "local" }), "Pacific/Kiritimati")).toBe(
+      inBrowserZone
+    );
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24" }), "Not/AZone")).toBe(inBrowserZone);
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24" }))).toBe(inBrowserZone);
+  });
+
+  it("keeps unavailable and non-date timestamp states readable", () => {
+    expect(formatFriendlyDateTime(undefined, locale())).toBe("--");
+    expect(formatFriendlyDateTime("unavailable", locale())).toBe("--");
+    expect(formatFriendlyDateTime("unknown")).toBe("--");
+    expect(formatFriendlyDateTime("Never", locale())).toBe("Never");
+    expect(formatFriendlyDateTime("2026-99-99T00:00:00Z", locale())).toBe("2026-99-99T00:00:00Z");
+    expect(formatFriendlyDateTime("2026-01-13T15:16:00Z")).toContain("2026");
+  });
+
+  async function renderWithLocale(card: any, hass: HomeAssistant, userLocale: FrontendLocaleData): Promise<string> {
+    card.setConfig({ type: "test" });
+    card.hass = { ...withMockRegistry(hass), locale: userLocale, config: { time_zone: "UTC" } };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    const text = card.shadowRoot?.textContent ?? "";
+    document.body.removeChild(card);
+    return text;
+  }
+
+  const sensor = (id: string, state: string, attributes: Record<string, unknown> = {}) => ({
+    entity_id: id,
+    state,
+    attributes,
+    last_changed: "",
+    last_updated: "",
+  });
+
+  it("network and server cards format transfer rates with hass.locale", async () => {
+    const de = locale({ language: "de" });
+    expect(await renderWithLocale(new UnraidNetworkCard(), createMockHass(), de)).toContain("12,40 MB/s");
+    expect(await renderWithLocale(new UnraidServerCard(), createMockHass(), de)).toContain("12,40 MB/s");
+  });
+
+  it("maintenance and storage cards format parity dates and flash size with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_last_parity_check"] = sensor("sensor.cube_last_parity_check", "2026-01-13T15:16:00Z", {
+      result: "Completed",
+    });
+    hass.states["sensor.cube_next_parity_check"] = sensor("sensor.cube_next_parity_check", "2026-02-01T21:05:00Z");
+    hass.states["sensor.cube_flash_free_space"] = sensor("sensor.cube_flash_free_space", "1500.5", {
+      unit_of_measurement: "MB",
+    });
+    const twelve = await renderWithLocale(new UnraidMaintenanceCard(), hass, locale({ time_format: "12" }));
+    expect(twelve).toMatch(/Jan 13, 2026, 3:16\sPM/);
+    expect(twelve).toMatch(/Feb 1, 2026, 9:05\sPM/);
+    const german = await renderWithLocale(new UnraidMaintenanceCard(), hass, locale({ language: "de" }));
+    expect(german).toContain("13. Jan. 2026, 15:16");
+    expect(german).toContain("1,5 GB");
+    const storage = await renderWithLocale(new UnraidStorageCard(), hass, locale({ time_format: "24" }));
+    expect(storage).toContain("Last check: Jan 13, 2026, 15:16");
+  });
+
+  it("ZFS and GPU cards format decimal sizes and energy with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_zfs_arc_configured_max"] = sensor("sensor.cube_zfs_arc_configured_max", String(1.5 * 1024 ** 3));
+    const de = locale({ language: "de" });
+    expect(await renderWithLocale(new UnraidZfsCard(), hass, de)).toContain("Max: 1,5 GB");
+    hass.states["sensor.cube_gpu_0_energy"] = sensor("sensor.cube_gpu_0_energy", "1.256");
+    hass.states["sensor.cube_gpu_0_power"] = sensor("sensor.cube_gpu_0_power", "9");
+    expect(await renderWithLocale(new UnraidGpuCard(), hass, de)).toContain("1,26 kWh");
+  });
+
+  it("falls back to the browser locale when hass.locale is missing or invalid", () => {
+    const opts = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+    const browser = new Intl.NumberFormat(undefined, opts).format(12.34);
+    expect(formatNumber(12.34, undefined, opts)).toBe(browser);
+    expect(formatNumber(12.34, locale({ language: "not a locale!" }), opts)).toBe(browser);
+    const bad = locale({ language: "not a locale!", time_format: "24" });
+    expect(formatFriendlyDateTime("2026-01-13T15:16:00Z", bad, "UTC")).toContain("15:16");
+    const browserHour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+    const badLanguage = locale({ language: "not a locale!", time_zone: "server" });
+    expect(/[ap]\.?m\.?$/i.test(formatFriendlyDateTime("2026-01-13T15:16:00Z", badLanguage, "Not/AZone"))).toBe(
+      Boolean(browserHour12)
+    );
+  });
+
+  it("keeps formatting correctly after many distinct formats", () => {
+    for (let digits = 0; digits < 70; digits += 1) {
+      const text = formatNumber(1.5, locale({ number_format: "comma_decimal" }), {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      });
+      expect(text).toBe(digits === 0 ? "2" : `1.5${"0".repeat(digits - 1)}`);
+    }
   });
 });

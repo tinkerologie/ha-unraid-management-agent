@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Format dashboard card timestamps, data sizes, transfer rates, ZFS ARC maximum, and GPU energy with the user's Home Assistant profile settings (`hass.locale` `language`, `number_format`, `time_format`, and `time_zone`), matching Home Assistant's own cards, and fall back to the browser locale when `hass.locale` is unavailable (#340).
+
 ## [2026.12.1] — 2026-12-13
 
 ### Changed
