@@ -7,7 +7,7 @@ export const dashboardCardStyles = [
     :host {
       display: block;
       box-sizing: border-box;
-      font-family: var(--ha-card-font-family, var(--ha-font-family-body, inherit));
+      font-family: var(--ha-font-family-body, inherit);
       font-size: var(--ha-font-size-m, 14px);
     }
 
@@ -63,6 +63,8 @@ export const dashboardCardStyles = [
       background: var(--unraid-card-bg);
       border: var(--ha-card-border-width, 1px) solid var(--unraid-border);
       border-radius: var(--unraid-radius);
+      box-shadow: var(--ha-card-box-shadow, none);
+      backdrop-filter: var(--ha-card-backdrop-filter, none);
       color: var(--unraid-text);
     }
 
@@ -91,7 +93,7 @@ export const dashboardCardStyles = [
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       font-size: var(--ha-font-size-m, 14px);
     }
 
@@ -114,6 +116,7 @@ export const dashboardCardStyles = [
     :host([embedded]) ha-card {
       border: none;
       box-shadow: none;
+      backdrop-filter: none;
       background: transparent;
       padding: 0;
     }
@@ -160,9 +163,11 @@ export const dashboardCardStyles = [
     }
 
     .header-title {
+      /* Compact density: --ha-font-size-l, not the 24px --ha-card-header-font-size. */
       font-size: var(--ha-font-size-l, 16px);
+      font-family: var(--ha-card-header-font-family, inherit);
       font-weight: var(--ha-font-weight-bold, 700);
-      color: var(--unraid-text);
+      color: var(--ha-card-header-color, var(--unraid-text));
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -189,10 +194,10 @@ export const dashboardCardStyles = [
       display: inline-flex;
       align-items: center;
       gap: var(--ha-space-2, 8px);
-      padding: 3px var(--ha-space-2, 8px);
+      padding: calc(var(--ha-space-1, 4px) * 0.75) var(--ha-space-2, 8px);
       border-radius: var(--ha-border-radius-md, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       line-height: 1;
       white-space: nowrap;
     }
@@ -281,7 +286,7 @@ export const dashboardCardStyles = [
 
     .ring-label {
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
       line-height: 1.1;
     }
@@ -306,7 +311,7 @@ export const dashboardCardStyles = [
       height: 100%;
       background: var(--fill-color, var(--unraid-accent));
       border-radius: var(--ha-border-radius-sm, 4px);
-      transition: width 0.3s ease;
+      transition: width var(--ha-animation-duration-normal, 250ms) ease;
     }
 
     /* Lists / Tables */
@@ -326,7 +331,7 @@ export const dashboardCardStyles = [
       border: 1px solid var(--unraid-border);
       gap: var(--ha-space-2, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      transition: border-color 0.2s ease;
+      transition: border-color var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .list-row:hover {
@@ -365,7 +370,7 @@ export const dashboardCardStyles = [
       border: 1px solid var(--unraid-border);
       gap: var(--ha-space-2, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      transition: border-color 0.2s ease;
+      transition: border-color var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .disk-row:hover {
@@ -415,7 +420,7 @@ export const dashboardCardStyles = [
     }
 
     .disk-name {
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -438,7 +443,7 @@ export const dashboardCardStyles = [
     }
 
     .disk-temp {
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       font-size: var(--ha-font-size-s, 12px);
       color: var(--unraid-text);
     }
@@ -457,7 +462,7 @@ export const dashboardCardStyles = [
 
     .empty-title {
       font-size: var(--ha-font-size-m, 14px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
     }
 
@@ -476,12 +481,12 @@ export const dashboardCardStyles = [
       padding: var(--ha-space-1, 4px) var(--ha-space-3, 12px);
       border-radius: var(--ha-border-radius-md, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       border: 1px solid var(--unraid-border);
       background: color-mix(in srgb, var(--unraid-text) 6%, transparent);
       color: var(--unraid-text);
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: all var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .btn:hover {
@@ -495,7 +500,7 @@ export const dashboardCardStyles = [
 
     .btn-primary {
       background: var(--unraid-accent);
-      color: var(--text-primary-color, #fff);
+      color: var(--unraid-on-primary);
       border-color: transparent;
     }
 
@@ -510,6 +515,20 @@ export const dashboardCardStyles = [
       background: transparent;
       color: var(--unraid-subtext);
       cursor: pointer;
+    }
+
+    /* Compact controls inside dense rows and tiles: 3px 8px and 2px at the
+       default spacing scale, the sizes these rows were designed with. */
+    .btn.btn-compact {
+      padding: calc(var(--ha-space-1, 4px) * 0.75) var(--ha-space-2, 8px);
+    }
+
+    .btn-icon.btn-compact {
+      padding: calc(var(--ha-space-1, 4px) / 2);
+    }
+
+    .badge.badge-compact {
+      padding-block: 1px;
     }
 
     .btn-icon:hover {
@@ -546,7 +565,11 @@ export const dashboardCardStyles = [
       color: var(--unraid-text);
       background: var(--unraid-card-bg);
     }
-    dialog::backdrop { background: var(--mdc-dialog-scrim-color, rgba(0, 0, 0, 0.32)); }
+    /* Match HA's dialog scrim: a themeable filter over the page, no colour layer. */
+    dialog::backdrop {
+      background: transparent;
+      backdrop-filter: var(--ha-dialog-scrim-backdrop-filter, brightness(68%));
+    }
     dialog h2 { margin-block-start: 0; font-size: var(--ha-font-size-xl, 20px); }
     .dialog-actions { display: flex; justify-content: flex-end; gap: var(--ha-space-2, 8px); }
 
@@ -601,7 +624,7 @@ export const dashboardCardStyles = [
       background: color-mix(in srgb, var(--unraid-text) 4%, transparent);
       border: 1px solid var(--unraid-border);
       gap: var(--ha-space-2, 8px);
-      transition: all 0.2s ease;
+      transition: all var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .container-tile:hover {
@@ -610,7 +633,7 @@ export const dashboardCardStyles = [
 
     .tile-name {
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -624,7 +647,7 @@ export const dashboardCardStyles = [
       padding-inline: 0;
       justify-content: flex-start;
       text-align: start;
-      font-size: var(--ha-font-size-s, 14px);
+      font-size: var(--ha-font-size-s, 12px);
     }
 
 
@@ -642,6 +665,23 @@ export const dashboardCardStyles = [
     .status-dot.offline {
       background: var(--unraid-error);
       border-radius: 2px;
+    }
+
+    /* Docker and VM resource icons (entity_picture) beside the status dot */
+    .resource-icon {
+      object-fit: contain;
+      border-radius: var(--ha-border-radius-sm, 4px);
+      flex-shrink: 0;
+    }
+
+    .resource-icon-grid {
+      inline-size: 24px;
+      block-size: 24px;
+    }
+
+    .resource-icon-row {
+      inline-size: 28px;
+      block-size: 28px;
     }
 
     /* Section divider */
@@ -672,7 +712,7 @@ export const dashboardCardStyles = [
     }
 
     .detail-val {
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -695,7 +735,7 @@ export const dashboardCardStyles = [
       padding: var(--ha-space-1, 4px) var(--ha-space-2, 8px);
       border-radius: var(--ha-border-radius-md, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       background: transparent;
       border: none;
       color: var(--unraid-subtext);
@@ -704,7 +744,7 @@ export const dashboardCardStyles = [
       display: inline-flex;
       align-items: center;
       gap: var(--ha-space-1, 4px);
-      transition: all 0.2s ease;
+      transition: all var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .tab-btn:hover {

@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import "../src/index";
 import { UnraidServerCard } from "../src/server-card";
 import { UnraidStorageCard, formatDiskName } from "../src/storage-card";
-import { formatDataRate, formatDataSize } from "../src/dashboard-cards-base";
+import {
+  formatDataRate,
+  formatDataSize,
+  formatFriendlyDateTime,
+  formatLinkSpeed,
+  formatNumber,
+  formatStateValue,
+} from "../src/dashboard-cards-base";
 import { UnraidSharesCard, formatShareName } from "../src/shares-card";
 import { UnraidDockerCard } from "../src/docker-card";
 import { UnraidUpsCard, formatRuntime } from "../src/ups-card";
@@ -22,7 +29,7 @@ import {
   UnraidServerCardEditor,
   UnraidSharesCardEditor,
 } from "../src/dashboard-cards-editor";
-import type { FullEntityRegistryEntry, HomeAssistant } from "../src/ha-types";
+import type { FrontendLocaleData, FullEntityRegistryEntry, HomeAssistant } from "../src/ha-types";
 
 function createMockHass(): HomeAssistant {
   const hass: HomeAssistant = {
@@ -2450,5 +2457,296 @@ describe("Fans card readings", () => {
     expect(row).toContain("No reading");
     expect(row).not.toContain("unknown");
     card.remove();
+  });
+});
+
+describe("Home Assistant locale formatting", () => {
+  const locale = (overrides: Partial<FrontendLocaleData> = {}): FrontendLocaleData => ({
+    language: "en",
+    number_format: "language",
+    time_format: "language",
+    date_format: "language",
+    first_weekday: "language",
+    time_zone: "server",
+    ...overrides,
+  });
+
+  it("formats numbers with each Home Assistant number_format", () => {
+    const opts = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    expect(formatNumber(1234567.891, locale({ number_format: "comma_decimal" }), opts)).toBe("1,234,567.89");
+    expect(formatNumber(1234567.891, locale({ number_format: "decimal_comma" }), opts)).toBe("1.234.567,89");
+    expect(formatNumber(1234567.891, locale({ number_format: "space_comma" }), opts)).toMatch(/^1[\u00a0\u202f ]234[\u00a0\u202f ]567,89$/);
+    expect(formatNumber(1234567.891, locale({ number_format: "quote_decimal" }), opts)).toMatch(/^1['\u2019]234['\u2019]567\.89$/);
+    expect(formatNumber(1234567.891, locale({ number_format: "none", language: "de" }), opts)).toBe("1234567.89");
+    expect(formatNumber(1234567.891, locale({ language: "de" }), opts)).toBe("1.234.567,89");
+    expect(formatNumber(1234567.891, locale({ number_format: "system", language: "de" }), opts)).toBe(
+      new Intl.NumberFormat(undefined, opts).format(1234567.891)
+    );
+  });
+
+  it("defaults to at most two fraction digits like Home Assistant, including number_format none", () => {
+    // HA's getDefaultFormatOptions: { maximumFractionDigits: 2, ...options }; "none" is en-US without grouping
+    expect(formatNumber(1234.5678, locale({ number_format: "none", language: "de" }))).toBe("1234.57");
+    expect(formatNumber(1234.5, locale({ number_format: "none", language: "de" }))).toBe("1234.5");
+    expect(formatNumber(1234.5678, locale({ language: "de" }))).toBe("1.234,57");
+    expect(formatNumber(0.125, locale({ number_format: "comma_decimal" }), { maximumFractionDigits: 3 })).toBe(
+      "0.125"
+    );
+    expect(formatNumber(2, locale({ number_format: "comma_decimal" }), { minimumFractionDigits: 3 })).toBe("2.000");
+  });
+
+  it("formats data rates and sizes with the user's decimal separator", () => {
+    const entity = (state: string, unit?: string) => ({
+      entity_id: "sensor.x",
+      state,
+      attributes: unit ? { unit_of_measurement: unit } : {},
+      last_changed: "",
+      last_updated: "",
+    });
+    const de = locale({ language: "de" });
+    expect(formatDataRate(entity("316.84", "kbit/s"), de)).toBe("316,8 kbit/s");
+    expect(formatDataRate(entity("2500", "kbit/s"), de)).toBe("2,50 Mbit/s");
+    expect(formatDataRate(entity("12.4", "MiB/s"), de)).toBe("12,40 MiB/s");
+    expect(formatDataRate(entity("0", "kbit/s"), de)).toBe("0 kbit/s");
+    expect(formatDataRate(entity("unavailable", "kbit/s"), de)).toBe("--");
+    expect(formatDataRate(entity("Infinity", "kbit/s"), de)).toBe("--");
+    expect(formatDataSize(entity("27989.377024", "MB"), de)).toBe("28,0 GB");
+    expect(formatDataSize(entity("2500000", "TB"), de)).toBe("2.500,0 PB");
+    expect(formatDataSize(entity("1234.5", "GiB"), de)).toBe("1.234,5 GiB");
+    expect(formatDataSize(entity("1234.5"), de)).toBe("1.234,5");
+    expect(formatDataSize(entity("unknown", "MB"), de)).toBeUndefined();
+    expect(formatDataSize(entity("12.5", "MB"), locale({ number_format: "comma_decimal", language: "de" }))).toBe(
+      "12.5 MB"
+    );
+  });
+
+  it("formats timestamps with the user's time_format and time zone", () => {
+    const ts = "2026-01-13T15:16:00Z";
+    const utc = (o: Partial<FrontendLocaleData>) => formatFriendlyDateTime(ts, locale(o), "UTC");
+    expect(utc({ time_format: "12" })).toMatch(/^Jan 13, 2026, 3:16\s?PM$/);
+    expect(utc({ time_format: "24" })).toBe("Jan 13, 2026, 15:16");
+    expect(utc({ language: "en-US" })).toMatch(/3:16\s?PM$/);
+    expect(utc({ language: "en-GB" })).toBe("13 Jan 2026, 15:16");
+    expect(utc({ language: "de" })).toBe("13. Jan. 2026, 15:16");
+    expect(utc({ language: "de", time_format: "12" })).toMatch(/3:16\sPM$/);
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24" }), "America/New_York")).toBe(
+      "Jan 13, 2026, 10:16"
+    );
+    const browserHour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+    expect(/[AP]M$/.test(utc({ language: "de", time_format: "system" }))).toBe(Boolean(browserHour12));
+  });
+
+  it("uses the browser time zone for time_zone local or a bad server zone", () => {
+    const ts = "2026-01-13T15:16:00Z";
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const inBrowserZone = formatFriendlyDateTime(ts, locale({ time_format: "24" }), browserZone);
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24", time_zone: "local" }), "Pacific/Kiritimati")).toBe(
+      inBrowserZone
+    );
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24" }), "Not/AZone")).toBe(inBrowserZone);
+    expect(formatFriendlyDateTime(ts, locale({ time_format: "24" }))).toBe(inBrowserZone);
+  });
+
+  it("keeps unavailable and non-date timestamp states readable", () => {
+    expect(formatFriendlyDateTime(undefined, locale())).toBe("--");
+    expect(formatFriendlyDateTime("unavailable", locale())).toBe("--");
+    expect(formatFriendlyDateTime("unknown")).toBe("--");
+    expect(formatFriendlyDateTime("Never", locale())).toBe("Never");
+    expect(formatFriendlyDateTime("2026-99-99T00:00:00Z", locale())).toBe("2026-99-99T00:00:00Z");
+    expect(formatFriendlyDateTime("2026-01-13T15:16:00Z")).toContain("2026");
+  });
+
+  async function renderWithLocale(card: any, hass: HomeAssistant, userLocale: FrontendLocaleData): Promise<string> {
+    card.setConfig({ type: "test" });
+    card.hass = { ...withMockRegistry(hass), locale: userLocale, config: { time_zone: "UTC" } };
+    document.body.appendChild(card);
+    await card.updateComplete;
+    const text = card.shadowRoot?.textContent ?? "";
+    document.body.removeChild(card);
+    return text;
+  }
+
+  const sensor = (id: string, state: string, attributes: Record<string, unknown> = {}) => ({
+    entity_id: id,
+    state,
+    attributes,
+    last_changed: "",
+    last_updated: "",
+  });
+
+  it("network and server cards format transfer rates with hass.locale", async () => {
+    const de = locale({ language: "de" });
+    expect(await renderWithLocale(new UnraidNetworkCard(), createMockHass(), de)).toContain("12,40 MB/s");
+    expect(await renderWithLocale(new UnraidServerCard(), createMockHass(), de)).toContain("12,40 MB/s");
+  });
+
+  it("maintenance and storage cards format parity dates and flash size with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_last_parity_check"] = sensor("sensor.cube_last_parity_check", "2026-01-13T15:16:00Z", {
+      result: "Completed",
+    });
+    hass.states["sensor.cube_next_parity_check"] = sensor("sensor.cube_next_parity_check", "2026-02-01T21:05:00Z");
+    hass.states["sensor.cube_flash_free_space"] = sensor("sensor.cube_flash_free_space", "1500.5", {
+      unit_of_measurement: "MB",
+    });
+    const twelve = await renderWithLocale(new UnraidMaintenanceCard(), hass, locale({ time_format: "12" }));
+    expect(twelve).toMatch(/Jan 13, 2026, 3:16\sPM/);
+    expect(twelve).toMatch(/Feb 1, 2026, 9:05\sPM/);
+    const german = await renderWithLocale(new UnraidMaintenanceCard(), hass, locale({ language: "de" }));
+    expect(german).toContain("13. Jan. 2026, 15:16");
+    expect(german).toContain("1,5 GB");
+    const storage = await renderWithLocale(new UnraidStorageCard(), hass, locale({ time_format: "24" }));
+    expect(storage).toContain("Last check: Jan 13, 2026, 15:16");
+  });
+
+  it("formats state values like Home Assistant numeric states", () => {
+    const de = locale({ language: "de" });
+    expect(formatStateValue("1234.50", de)).toBe("1.234,50");
+    expect(formatStateValue(" 7 ", de)).toBe("7");
+    expect(formatStateValue(1.239, de)).toBe("1,24");
+    expect(formatStateValue("Online", de)).toBe("Online");
+    expect(formatStateValue("unavailable", de)).toBeUndefined();
+    expect(formatStateValue(Number.NaN, de)).toBeUndefined();
+    expect(formatStateValue(undefined, de)).toBeUndefined();
+    expect(formatLinkSpeed(100, de)).toBe("100 Mbps");
+    expect(formatLinkSpeed(10000, de)).toBe("10 Gbps");
+  });
+
+  it("docker card formats container CPU and memory with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_docker_container_plex_cpu"] = sensor("sensor.cube_docker_container_plex_cpu", "12.3456", {
+      unit_of_measurement: "%",
+    });
+    hass.states["sensor.cube_docker_container_plex_memory_usage"] = sensor(
+      "sensor.cube_docker_container_plex_memory_usage",
+      "1536.5",
+      { unit_of_measurement: "MB" }
+    );
+    hass.entities = {
+      "sensor.cube_docker_container_plex_cpu": {
+        entity_id: "sensor.cube_docker_container_plex_cpu",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "container_cpu",
+      },
+      "sensor.cube_docker_container_plex_memory_usage": {
+        entity_id: "sensor.cube_docker_container_plex_memory_usage",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "container_memory_usage",
+      },
+    };
+    const card = new UnraidDockerCard();
+    (card as any)._viewMode = "list";
+    const text = await renderWithLocale(card, hass, locale({ language: "de" }));
+    expect(text).toContain("12,35% CPU");
+    expect(text).toContain("1,5 GB");
+  });
+
+  it("UPS card formats power, output voltage and energy with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_ups_power"] = sensor("sensor.cube_ups_power", "1234.5", { unit_of_measurement: "W" });
+    hass.states["sensor.cube_ups_output_voltage"] = sensor("sensor.cube_ups_output_voltage", "230.4", {
+      unit_of_measurement: "V",
+    });
+    hass.states["sensor.cube_ups_energy"] = sensor("sensor.cube_ups_energy", "1.25", { unit_of_measurement: "kWh" });
+    const de = locale({ language: "de" });
+    const text = await renderWithLocale(new UnraidUpsCard(), hass, de);
+    expect(text).toContain("1.234,5 W");
+    expect(text).toContain("230,4 V");
+    // Energy takes the voltage's place when the UPS reports no output voltage
+    delete hass.states["sensor.cube_ups_output_voltage"];
+    expect(await renderWithLocale(new UnraidUpsCard(), hass, de)).toContain("1,25 kWh");
+  });
+
+  it("server and network cards format temperature, power and link speed with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_cpu_temperature"] = sensor("sensor.cube_cpu_temperature", "45.5", {
+      unit_of_measurement: "°C",
+    });
+    hass.states["sensor.cube_cpu_power"] = sensor("sensor.cube_cpu_power", "65.25", { unit_of_measurement: "W" });
+    hass.states["sensor.cube_network_eth0_speed"] = sensor("sensor.cube_network_eth0_speed", "2500", {
+      unit_of_measurement: "Mbps",
+    });
+    // Without transfer rates the server card shows the link speed instead
+    delete hass.states["sensor.cube_network_eth0_rx_throughput"];
+    delete hass.states["sensor.cube_network_eth0_tx_throughput"];
+    const de = locale({ language: "de" });
+    const server = await renderWithLocale(new UnraidServerCard(), hass, de);
+    expect(server).toContain("45,5°C");
+    expect(server).toContain("65,25W");
+    expect(server).toContain("2,5 Gbps");
+    expect(await renderWithLocale(new UnraidNetworkCard(), hass, de)).toContain("2,5 Gbps");
+  });
+
+  it("unassigned devices card formats size and temperature with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_unassigned_device_dev1_size"] = sensor("sensor.cube_unassigned_device_dev1_size", "1234.5", {
+      unit_of_measurement: "GB",
+      filesystem: "exfat",
+    });
+    hass.states["sensor.cube_unassigned_device_dev1_temperature"] = sensor(
+      "sensor.cube_unassigned_device_dev1_temperature",
+      "38.5"
+    );
+    const text = await renderWithLocale(new UnraidUnassignedDevicesCard(), hass, locale({ language: "de" }));
+    expect(text).toContain("1.234,5 GB");
+    expect(text).toContain("38,5°C");
+  });
+
+  it("storage card formats disk temperatures with hass.locale digits", async () => {
+    const hass = createMockHass();
+    for (const id of Object.keys(hass.states)) {
+      if (id.includes("_disk_")) delete hass.states[id];
+    }
+    hass.states["sensor.cube_disk_cache_health"] = sensor("sensor.cube_disk_cache_health", "PASSED", {
+      spin_state: "active",
+      temperature: "41.5 °C",
+    });
+    hass.states["sensor.cube_disk_disk1_usage"] = sensor("sensor.cube_disk_disk1_usage", "50", {
+      spin_state: "active",
+      temperature: 39.5,
+    });
+    hass.states["sensor.cube_disk_disk2_usage"] = sensor("sensor.cube_disk_disk2_usage", "50", { spin_state: "active" });
+    hass.states["sensor.cube_disk_disk2_temperature"] = sensor("sensor.cube_disk_disk2_temperature", "38.5");
+    // Rows show whole degrees; Persian uses its own digits
+    const text = await renderWithLocale(new UnraidStorageCard(), hass, locale({ language: "fa" }));
+    expect(text).toContain("۴۲°C");
+    expect(text).toContain("۴۰°C");
+    expect(text).toContain("۳۹°C");
+  });
+
+  it("ZFS and GPU cards format decimal sizes and energy with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_zfs_arc_configured_max"] = sensor("sensor.cube_zfs_arc_configured_max", String(1.5 * 1024 ** 3));
+    const de = locale({ language: "de" });
+    expect(await renderWithLocale(new UnraidZfsCard(), hass, de)).toContain("Max: 1,5 GB");
+    hass.states["sensor.cube_gpu_0_energy"] = sensor("sensor.cube_gpu_0_energy", "1.256");
+    hass.states["sensor.cube_gpu_0_power"] = sensor("sensor.cube_gpu_0_power", "9");
+    expect(await renderWithLocale(new UnraidGpuCard(), hass, de)).toContain("1,26 kWh");
+  });
+
+  it("falls back to the browser locale when hass.locale is missing or invalid", () => {
+    const opts = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+    const browser = new Intl.NumberFormat(undefined, opts).format(12.34);
+    expect(formatNumber(12.34, undefined, opts)).toBe(browser);
+    expect(formatNumber(12.34, locale({ language: "not a locale!" }), opts)).toBe(browser);
+    const bad = locale({ language: "not a locale!", time_format: "24" });
+    expect(formatFriendlyDateTime("2026-01-13T15:16:00Z", bad, "UTC")).toContain("15:16");
+    const browserHour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12;
+    const badLanguage = locale({ language: "not a locale!", time_zone: "server" });
+    expect(/[ap]\.?m\.?$/i.test(formatFriendlyDateTime("2026-01-13T15:16:00Z", badLanguage, "Not/AZone"))).toBe(
+      Boolean(browserHour12)
+    );
+  });
+
+  it("keeps formatting correctly after many distinct formats", () => {
+    for (let digits = 0; digits < 70; digits += 1) {
+      const text = formatNumber(1.5, locale({ number_format: "comma_decimal" }), {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      });
+      expect(text).toBe(digits === 0 ? "2" : `1.5${"0".repeat(digits - 1)}`);
+    }
   });
 });

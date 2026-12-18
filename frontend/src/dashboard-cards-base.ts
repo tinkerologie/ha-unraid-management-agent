@@ -4,6 +4,7 @@ import { dashboardCardStyles } from "./dashboard-cards-styles";
 import {
   fireEvent,
   type DeviceRegistryEntry,
+  type FrontendLocaleData,
   type FullEntityRegistryEntry,
   type HassEntity,
   type HomeAssistant,
@@ -11,6 +12,84 @@ import {
 import { iconTemplate } from "./icons";
 
 const UNAVAILABLE_STATES = ["unavailable", "unknown", "none", "--", ""];
+
+// Building Intl formatters is comparatively expensive and cards re-render on
+// every state change, so reuse them. Distinct (locale, options) combinations
+// are few; the cap only guards against unbounded growth.
+const FORMATTER_CACHE_LIMIT = 64;
+const numberFormatters = new Map<string, Intl.NumberFormat>();
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function cachedFormatter<T>(
+  cache: Map<string, T>,
+  key: string,
+  create: () => T,
+  fallback: () => T
+): T {
+  let formatter = cache.get(key);
+  if (formatter) return formatter;
+  try {
+    formatter = create();
+  } catch {
+    // Invalid language tags or time zones throw RangeError; use browser defaults.
+    formatter = fallback();
+  }
+  if (cache.size >= FORMATTER_CACHE_LIMIT) cache.clear();
+  cache.set(key, formatter);
+  return formatter;
+}
+
+/**
+ * Pick the Intl locale for a Home Assistant `number_format`, exactly as HA
+ * frontend's `numberFormatToLocale` does.
+ */
+function numberFormatLocale(locale?: FrontendLocaleData): string | string[] | undefined {
+  if (!locale) return undefined;
+  switch (locale.number_format) {
+    case "comma_decimal":
+      return ["en-US", "en"];
+    case "decimal_comma":
+      return ["de", "es", "it"];
+    case "space_comma":
+      return ["fr", "sv", "cs"];
+    case "quote_decimal":
+      return ["de-CH"];
+    case "system":
+      return undefined;
+    case "none":
+      return "en-US";
+    default:
+      return locale.language;
+  }
+}
+
+/**
+ * Format a number with the user's Home Assistant `number_format` and language,
+ * falling back to the browser locale when `hass.locale` is unavailable.
+ *
+ * Like HA frontend's `formatNumber`, at most two fraction digits are shown
+ * unless `options` say otherwise, and `number_format: "none"` is en-US
+ * without grouping.
+ */
+export function formatNumber(
+  value: number,
+  locale?: FrontendLocaleData,
+  options: Intl.NumberFormatOptions = {}
+): string {
+  const intlLocale = numberFormatLocale(locale);
+  const intlOptions: Intl.NumberFormatOptions = {
+    // Never below an explicit minimum, which would make Intl throw
+    maximumFractionDigits: Math.max(2, options.minimumFractionDigits ?? 0),
+    ...options,
+    ...(locale?.number_format === "none" ? { useGrouping: false } : {}),
+  };
+  return cachedFormatter(
+    numberFormatters,
+    JSON.stringify([intlLocale, intlOptions]),
+    () => new Intl.NumberFormat(intlLocale, intlOptions),
+    () => new Intl.NumberFormat(undefined, intlOptions)
+  ).format(value);
+}
 
 const RATE_UNITS: Record<string, [number, readonly string[]]> = {
   "bit/s": [1, ["bit/s", "kbit/s", "Mbit/s", "Gbit/s"]],
@@ -23,73 +102,180 @@ const RATE_UNITS: Record<string, [number, readonly string[]]> = {
   "GB/s": [1e9, ["B/s", "kB/s", "MB/s", "GB/s"]],
 };
 
+/** Fixed fraction digits, as the previous `toFixed(digits)` output used. */
+function fixedDigits(digits: number): Intl.NumberFormatOptions {
+  return { minimumFractionDigits: digits, maximumFractionDigits: digits };
+}
+
+/** Read a finite numeric entity state, or undefined when unavailable. */
+function numericState(entity?: HassEntity): { value: number; raw: string } | undefined {
+  const raw = entity?.state?.toLowerCase().trim();
+  if (raw === undefined || UNAVAILABLE_STATES.includes(raw)) return undefined;
+  const value = parseFloat(raw);
+  return Number.isFinite(value) ? { value, raw } : undefined;
+}
+
+/** Number of decimals written in a numeric state such as "1234.50". */
+function decimalsIn(raw: string): number {
+  return Math.min(/\.(\d+)/.exec(raw)?.[1]?.length ?? 0, 20);
+}
+
+/**
+ * Format a numeric state or attribute value as Home Assistant formats
+ * numeric states: numbers follow the user's `hass.locale`, and strings keep
+ * the decimals they were written with. Non-numeric text is returned as is,
+ * and missing or unavailable values give undefined.
+ */
+export function formatStateValue(
+  value: string | number | null | undefined,
+  locale?: FrontendLocaleData
+): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === "number") return Number.isFinite(value) ? formatNumber(value, locale) : undefined;
+  const raw = value.trim();
+  if (UNAVAILABLE_STATES.includes(raw.toLowerCase())) return undefined;
+  const num = Number(raw);
+  return Number.isFinite(num) ? formatNumber(num, locale, fixedDigits(decimalsIn(raw))) : raw;
+}
+
+/**
+ * Format a link speed reported in Mbit/s as "N Mbps", or "N Gbps" from
+ * 1000 Mbit/s, with the user's `hass.locale`.
+ */
+export function formatLinkSpeed(mbps: number, locale?: FrontendLocaleData): string {
+  return mbps >= 1000 ? `${formatNumber(mbps / 1000, locale)} Gbps` : `${formatNumber(mbps, locale)} Mbps`;
+}
+
 /**
  * Format a data rate entity using the unit it reports, scaled to a readable
- * size. Entities without a unit are treated as MB/s.
+ * size. Entities without a unit are treated as MB/s. Numbers follow the
+ * user's `hass.locale` when given.
  */
-export function formatDataRate(entity?: HassEntity): string {
-  const state = entity?.state?.toLowerCase().trim();
-  if (state === undefined || UNAVAILABLE_STATES.includes(state)) return "--";
-  const value = parseFloat(state);
-  if (isNaN(value)) return "--";
+export function formatDataRate(entity?: HassEntity, locale?: FrontendLocaleData): string {
+  const parsed = numericState(entity);
+  if (!parsed) return "--";
+  const { value } = parsed;
   const unit = String(entity?.attributes?.unit_of_measurement ?? "MB/s");
   const known = RATE_UNITS[unit];
-  if (!known) return `${value.toFixed(2)} ${unit}`;
+  if (!known) return `${formatNumber(value, locale, fixedDigits(2))} ${unit}`;
   const [factor, scale] = known;
-  if (value <= 0) return `0 ${scale[1]}`;
+  if (value <= 0) return `${formatNumber(0, locale)} ${scale[1]}`;
   const base = value * factor;
   const step = Math.max(1, Math.min(scale.length - 1, Math.floor(Math.log10(base) / 3)));
   const scaled = base / 10 ** (step * 3);
-  return `${scaled.toFixed(step === 1 ? 1 : 2)} ${scale[step]}`;
+  return `${formatNumber(scaled, locale, fixedDigits(step === 1 ? 1 : 2))} ${scale[step]}`;
 }
 
 /**
  * Format a data size entity in its reported unit, moving up to GB or TB when
- * the number would otherwise be hard to read.
+ * the number would otherwise be hard to read. Numbers follow the user's
+ * `hass.locale` when given.
  */
-export function formatDataSize(entity?: HassEntity): string | undefined {
-  const state = entity?.state?.toLowerCase().trim();
-  if (state === undefined || UNAVAILABLE_STATES.includes(state)) return undefined;
-  const value = parseFloat(state);
-  if (isNaN(value)) return undefined;
+export function formatDataSize(
+  entity?: HassEntity,
+  locale?: FrontendLocaleData,
+  defaultUnit = ""
+): string | undefined {
+  const parsed = numericState(entity);
+  if (!parsed) return undefined;
+  const { value, raw } = parsed;
   const units = ["B", "kB", "MB", "GB", "TB", "PB"];
-  const unit = String(entity?.attributes?.unit_of_measurement ?? "");
+  const unit = String(entity?.attributes?.unit_of_measurement || defaultUnit);
   let index = units.indexOf(unit);
-  if (index < 0) return unit ? `${value} ${unit}` : `${value}`;
+  if (index < 0) {
+    const text = formatNumber(value, locale, fixedDigits(decimalsIn(raw)));
+    return unit ? `${text} ${unit}` : text;
+  }
   let scaled = value;
   while (scaled >= 1000 && index < units.length - 1) {
     scaled /= 1000;
     index += 1;
   }
-  return `${scaled.toFixed(1)} ${units[index]}`;
+  return `${formatNumber(scaled, locale, fixedDigits(1))} ${units[index]}`;
 }
 
 /**
- * Format timestamp into human-friendly date string (e.g. "Jan 13, 2026, 15:16").
+ * Whether to show 12-hour time, exactly as HA frontend's `useAmPm`: the
+ * "language" and "system" settings ask Intl what that locale prefers.
  */
-export function formatFriendlyDateTime(value: string | undefined): string {
+function useAmPm(locale: FrontendLocaleData): boolean {
+  if (locale.time_format === "language" || locale.time_format === "system") {
+    const testLanguage = locale.time_format === "language" ? locale.language : undefined;
+    return Boolean(
+      cachedFormatter(
+        dateTimeFormatters,
+        JSON.stringify(["hour12", testLanguage]),
+        () => new Intl.DateTimeFormat(testLanguage, { hour: "numeric" }),
+        () => new Intl.DateTimeFormat(undefined, { hour: "numeric" })
+      ).resolvedOptions().hour12
+    );
+  }
+  return locale.time_format === "12";
+}
+
+/**
+ * Pick the display time zone like HA frontend's `resolveTimeZone`: the
+ * browser's zone for "local", otherwise the server's when it is known.
+ */
+function displayTimeZone(locale: FrontendLocaleData, serverTimeZone?: string): string | undefined {
+  return locale.time_zone === "server" && serverTimeZone ? serverTimeZone : undefined;
+}
+
+function dateTimeFormatter(locale?: FrontendLocaleData, serverTimeZone?: string): Intl.DateTimeFormat {
+  const base: Intl.DateTimeFormatOptions = {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    minute: "2-digit",
+  };
+  if (!locale) {
+    // Browser defaults, like HA's `formatDateTimeWithBrowserDefaults`.
+    const browserDefaults = () => new Intl.DateTimeFormat(undefined, { ...base, hour: "2-digit" });
+    return cachedFormatter(dateTimeFormatters, "browser", browserDefaults, browserDefaults);
+  }
+  const amPm = useAmPm(locale);
+  const options: Intl.DateTimeFormatOptions = {
+    ...base,
+    hour: amPm ? "numeric" : "2-digit",
+    hourCycle: amPm ? "h12" : "h23",
+  };
+  const timeZone = displayTimeZone(locale, serverTimeZone);
+  return cachedFormatter(
+    dateTimeFormatters,
+    JSON.stringify([locale.language, amPm, timeZone]),
+    () => new Intl.DateTimeFormat(locale.language, { ...options, timeZone }),
+    () => {
+      // Drop whichever of language or time zone is invalid, keeping the other.
+      for (const [lang, zone] of [
+        [locale.language, undefined],
+        [undefined, timeZone],
+      ] as const) {
+        try {
+          return new Intl.DateTimeFormat(lang, { ...options, timeZone: zone });
+        } catch {
+          // Try the next combination.
+        }
+      }
+      return new Intl.DateTimeFormat(undefined, options);
+    }
+  );
+}
+
+/**
+ * Format a timestamp like HA's short date-time with year (e.g.
+ * "Jan 13, 2026, 15:16" or "Jan 13, 2026, 3:16 PM"), following the user's
+ * `hass.locale` language, `time_format` and `time_zone`. Without a locale,
+ * the browser's own date and time conventions are used.
+ */
+export function formatFriendlyDateTime(
+  value: string | undefined,
+  locale?: FrontendLocaleData,
+  serverTimeZone?: string
+): string {
   if (!value || value === "unavailable" || value === "unknown") return "--";
   if (value.includes("T") || /^\d{4}-\d{2}-\d{2}/.test(value)) {
-    try {
-      const d = new Date(value);
-      if (!isNaN(d.getTime())) {
-        return (
-          d.toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          }) +
-          ", " +
-          d.toLocaleTimeString(undefined, {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          })
-        );
-      }
-    } catch {
-      // Fallback
-    }
+    const d = new Date(value);
+    if (!isNaN(d.getTime())) return dateTimeFormatter(locale, serverTimeZone).format(d);
   }
   return value;
 }

@@ -34,6 +34,7 @@ from .cleanup import async_prune_seen_names
 from .const import DOMAIN
 from .entity import (
     UnraidBaseEntity,
+    UnraidContainerEntity,
     build_container_device_info,
     container_devices_enabled,
     read_only_enabled,
@@ -311,7 +312,7 @@ class UnraidPluginUpdate(UnraidBaseEntity, UpdateEntity):
         return None
 
 
-class UnraidContainerUpdate(_UnraidUpdateBase):
+class UnraidContainerUpdate(UnraidContainerEntity, _UnraidUpdateBase):
     """
     Update entity for a Docker container's image.
 
@@ -339,16 +340,6 @@ class UnraidContainerUpdate(_UnraidUpdateBase):
         else:
             self._attr_translation_key = "container_image"
             self._attr_translation_placeholders = {"name": container_name}
-
-    def _find_container(self) -> Any | None:
-        """Find this container in the coordinator data."""
-        data = self.coordinator.data
-        if not data or not data.containers:
-            return None
-        for container in data.containers:
-            if getattr(container, "name", None) == self._container_name:
-                return container
-        return None
 
     def _find_update_info(self) -> Any | None:
         """Find this container's update check result."""

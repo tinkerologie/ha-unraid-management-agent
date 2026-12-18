@@ -106,7 +106,7 @@ def _is_array_started(coordinator: UnraidDataUpdateCoordinator) -> bool:
     """Return true if array is started."""
     data = coordinator.data
     if data and data.array:
-        state = getattr(data.array, "state", "").lower()
+        state = (getattr(data.array, "state", None) or "").lower()
         return state == "started"
     return False
 

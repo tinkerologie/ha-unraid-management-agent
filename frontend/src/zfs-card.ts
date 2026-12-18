@@ -3,7 +3,7 @@ import {
   ZFS_CARD_TAG,
   ZFS_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatNumber } from "./dashboard-cards-base";
 import { UnraidZfsCardEditor } from "./dashboard-cards-editor";
 import type { HassEntity } from "./ha-types";
 import {
@@ -45,7 +45,7 @@ export class UnraidZfsCard extends BaseUnraidCard {
       } else {
         const num = Number(val);
         if (!isNaN(num) && num > 0) {
-          configuredMax = `${(num / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+          configuredMax = `${formatNumber(num / 1024 ** 3, this.hass?.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
         } else {
           configuredMax = `${val} ${configuredMaxState.attributes?.unit_of_measurement || ""}`.trim();
         }

@@ -33,7 +33,7 @@ export class UnraidMaintenanceCard extends BaseUnraidCard {
     const isCheckRunning = parityRunning?.state === "on";
     const isParityInvalid = parityValid?.state === "on"; // parity_valid is Problem sensor: on means problem/invalid
 
-    const flashFreeText = formatDataSize(flashFree);
+    const flashFreeText = formatDataSize(flashFree, this.hass?.locale);
     const flashPct = Math.round(Number(flashUsage?.state) || 0);
     const numPluginUpdates = Number(pluginUpdates?.state) || 0;
     const numContainerUpdates = Number(containerUpdates?.state) || 0;
@@ -117,7 +117,7 @@ export class UnraidMaintenanceCard extends BaseUnraidCard {
               </span>
             </span>
             <span data-block class="disk-meta">
-              <span class="disk-temp">${formatFriendlyDateTime(lastParity?.state)}</span>
+              <span class="disk-temp">${formatFriendlyDateTime(lastParity?.state, this.hass?.locale, this.hass?.config?.time_zone)}</span>
             </span>
           </button>
 
@@ -140,7 +140,7 @@ export class UnraidMaintenanceCard extends BaseUnraidCard {
                     </span>
                   </span>
                   <span data-block class="disk-meta">
-                    <span class="disk-temp">${formatFriendlyDateTime(nextParity.state)}</span>
+                    <span class="disk-temp">${formatFriendlyDateTime(nextParity.state, this.hass?.locale, this.hass?.config?.time_zone)}</span>
                   </span>
                 </button>
               `

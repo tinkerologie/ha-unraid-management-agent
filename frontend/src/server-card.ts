@@ -3,7 +3,7 @@ import {
   SERVER_CARD_TAG,
   SERVER_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard, formatDataRate } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatDataRate, formatLinkSpeed, formatStateValue } from "./dashboard-cards-base";
 import { UnraidServerCardEditor } from "./dashboard-cards-editor";
 import {
   iconTemplate,
@@ -79,14 +79,12 @@ export class UnraidServerCard extends BaseUnraidCard {
     const primaryIface = ifaces.length > 0 ? ifaces[0] : undefined;
     const speedRaw = primaryIface?.speed?.state || (primaryIface?.link?.attributes?.speed_mbps as string | number | undefined) || (primaryIface?.rx?.attributes?.network_speed as number | undefined);
     const netSpeedNum = speedRaw != null ? Number(speedRaw) : undefined;
-    const netSpeedText = netSpeedNum
-      ? netSpeedNum >= 1000
-        ? `${netSpeedNum / 1000} Gbps`
-        : `${netSpeedNum} Mbps`
-      : "";
+    const netSpeedText = netSpeedNum ? formatLinkSpeed(netSpeedNum, this.hass?.locale) : "";
+    const cpuTempText = formatStateValue(tempState?.state, this.hass?.locale);
+    const cpuPowerText = formatStateValue(powerState?.state, this.hass?.locale);
 
-    const rxRate = formatDataRate(primaryIface?.rx);
-    const txRate = formatDataRate(primaryIface?.tx);
+    const rxRate = formatDataRate(primaryIface?.rx, this.hass?.locale);
+    const txRate = formatDataRate(primaryIface?.tx, this.hass?.locale);
     const rxText = rxRate === "--" ? "" : rxRate;
     const txText = txRate === "--" ? "" : txRate;
     const netTrafficText = rxText && txText ? `↓ ${rxText} • ↑ ${txText}` : netSpeedText || "Active";
@@ -144,7 +142,7 @@ export class UnraidServerCard extends BaseUnraidCard {
             </span>
             <span class="ring-label">CPU Load</span>
             <span class="ring-subtext">
-              ${tempState?.state ? `${tempState.state}°C` : ""}${powerState?.state ? ` • ${powerState.state}W` : ""}
+              ${cpuTempText ? `${cpuTempText}°C` : ""}${cpuPowerText ? ` • ${cpuPowerText}W` : ""}
             </span>
           </button>
           <button

@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import ATTR_ENTITY_PICTURE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -24,12 +25,14 @@ from .const import (
 )
 from .entity import (
     UnraidBaseEntity,
+    UnraidContainerEntity,
     build_container_device_info,
     build_vm_device_info,
     container_devices_enabled,
     find_vm,
     vm_devices_enabled,
 )
+from .resource_icon import UnraidIconKind, resolve_resource_icon_url, vm_icon_ref
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -139,7 +142,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
+class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
     """Container control switch."""
 
     _attr_icon = "mdi:docker"
@@ -177,21 +180,12 @@ class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
         if self._optimistic_state is not None:
             container = self._find_container()
             if container:
-                actual_running = getattr(container, "state", "").lower() == "running"
+                actual_running = (
+                    getattr(container, "state", None) or ""
+                ).lower() == "running"
                 if actual_running == self._optimistic_state:
                     self._optimistic_state = None
         super()._handle_coordinator_update()
-
-    def _find_container(self) -> Any | None:
-        """Find the container in coordinator data by name."""
-        data = self.coordinator.data
-        if not data or not data.containers:
-            return None
-
-        for container in data.containers:
-            if getattr(container, "name", None) == self._container_name:
-                return container
-        return None
 
     @property
     def _container_id(self) -> str | None:
@@ -211,7 +205,7 @@ class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
 
         container = self._find_container()
         if container:
-            state = getattr(container, "state", "").lower()
+            state = (getattr(container, "state", None) or "").lower()
             return state == "running"
         return False
 
@@ -222,7 +216,7 @@ class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
         if not container:
             return {}
 
-        state = getattr(container, "state", "").lower()
+        state = (getattr(container, "state", None) or "").lower()
 
         # Convert PortMapping objects to JSON-serializable format
         ports = getattr(container, "ports", None)
@@ -303,6 +297,8 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
 
     _attr_icon = "mdi:desktop-tower"
     _attr_assumed_state = False
+    # Tokenised picture URLs change on every setup; keep them out of history
+    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
 
     def __init__(
         self,
@@ -340,7 +336,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
         if self._optimistic_state is not None:
             vm = self._find_vm()
             if vm:
-                actual_running = getattr(vm, "state", "").lower() == "running"
+                actual_running = (getattr(vm, "state", None) or "").lower() == "running"
                 if actual_running == self._optimistic_state:
                     self._optimistic_state = None
         super()._handle_coordinator_update()
@@ -351,6 +347,14 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
             self.coordinator,
             getattr(self, "_vm_identifier", None),
             getattr(self, "_vm_name", None),
+        )
+
+    @property
+    def entity_picture(self) -> str | None:
+        """Return the VM's resource icon, if it has one."""
+        vm = self._find_vm()
+        return resolve_resource_icon_url(
+            self.coordinator.config_entry, UnraidIconKind.VM, vm_icon_ref(vm), vm
         )
 
     @property
@@ -374,7 +378,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
 
         vm = self._find_vm()
         if vm:
-            state = getattr(vm, "state", "").lower()
+            state = (getattr(vm, "state", None) or "").lower()
             return state == "running"
         return False
 
@@ -385,7 +389,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
         if not vm:
             return {}
 
-        state = getattr(vm, "state", "").lower()
+        state = (getattr(vm, "state", None) or "").lower()
 
         # Format CPU percentages
         guest_cpu = getattr(vm, "guest_cpu_percent", None)
@@ -466,7 +470,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
             ) from exc
 
 
-class UnraidContainerAutostartSwitch(UnraidBaseEntity, SwitchEntity):
+class UnraidContainerAutostartSwitch(UnraidContainerEntity, SwitchEntity):
     """Container autostart control switch."""
 
     _attr_icon = "mdi:rocket-launch"
@@ -502,17 +506,6 @@ class UnraidContainerAutostartSwitch(UnraidBaseEntity, SwitchEntity):
                 if actual_autostart == self._optimistic_state:
                     self._optimistic_state = None
         super()._handle_coordinator_update()
-
-    def _find_container(self) -> Any | None:
-        """Find the container in coordinator data by name."""
-        data = self.coordinator.data
-        if not data or not data.containers:
-            return None
-
-        for container in data.containers:
-            if getattr(container, "name", None) == self._container_name:
-                return container
-        return None
 
     @property
     def _container_id(self) -> str | None:

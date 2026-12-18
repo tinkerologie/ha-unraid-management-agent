@@ -41,6 +41,10 @@ TO_REDACT = {
     "channels",
     # NUT upsc output per device: serials, SNMP device addresses
     "raw_variables",
+    # Resource icon URLs can name private hosts; the proxy token is a secret
+    "icon_url",
+    "icon_token",
+    "entity_picture",
 }
 
 # Keys redacted from persistent repair issue placeholders and data in

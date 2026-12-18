@@ -18,8 +18,20 @@ const contentTypes = new Map([
   [".json", "application/json; charset=utf-8"],
 ]);
 
+// Stands in for the integration's icon proxy: a 1x1 PNG, or 404 for "broken".
+const ICON_PREFIX = "/api/unraid_management_agent/icon/";
+const ICON_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64"
+);
+
 const server = createServer((request, response) => {
   const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+  if (pathname.startsWith(ICON_PREFIX)) {
+    if (pathname.endsWith("/broken")) response.writeHead(404).end();
+    else response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" }).end(ICON_PNG);
+    return;
+  }
   const file =
     pathname === "/unraid-cards.js"
       ? bundlePath

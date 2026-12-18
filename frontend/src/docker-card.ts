@@ -3,7 +3,7 @@ import {
   DOCKER_CARD_TAG,
   DOCKER_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatDataSize, formatNumber } from "./dashboard-cards-base";
 import { UnraidDockerCardEditor } from "./dashboard-cards-editor";
 import {
   iconTemplate,
@@ -15,12 +15,14 @@ import {
   mdiViewList,
 } from "./icons";
 import { registerDashboardCard } from "./register-dashboard-card";
+import { resourceIconTemplate } from "./resource-icon";
 
 interface ContainerItem {
   id: string;
   name: string;
   isRunning: boolean;
   switchEntityId: string;
+  picture?: unknown;
   restartEntityId?: string;
   autostartEntityId?: string;
   cpuPct?: number;
@@ -214,16 +216,14 @@ export class UnraidDockerCard extends BaseUnraidCard {
         name: cleanName,
         isRunning,
         switchEntityId: sw.entity_id,
+        picture: sw.attributes.entity_picture,
         restartEntityId: restart?.entity_id,
         autostartEntityId: autostart?.entity_id,
         cpuPct:
           cpu?.state && Number.isFinite(parseFloat(cpu.state))
             ? parseFloat(cpu.state)
             : undefined,
-        memoryUsage:
-          mem?.state && mem.state !== "unavailable"
-            ? `${mem.state} ${mem.attributes.unit_of_measurement || "B"}`
-            : undefined,
+        memoryUsage: formatDataSize(mem, this.hass?.locale, "B"),
         hasUpdate: update?.state === "on",
         updateEntityId: update?.entity_id,
       });
@@ -347,6 +347,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                     >
                       <div style="display: flex; align-items: center; gap: var(--ha-space-2, 8px); min-width: 0;">
                         <span class="status-dot ${c.isRunning ? "online" : "offline"}"></span>
+                        ${resourceIconTemplate(this, c.picture, "grid")}
                         <button class="tile-name btn" title=${c.name} aria-label=${`Show details for ${c.name}`}
                           @click=${() => this.openMoreInfo(c.switchEntityId)}>${c.name}</button>
                       </div>
@@ -357,8 +358,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                         ${c.restartEntityId
                           ? html`
                               <button
-                                class="btn-icon"
-                                style="padding: 2px;"
+                                class="btn-icon btn-compact"
                                 title="Restart ${c.name}" aria-label=${`Restart ${c.name}`} ?disabled=${this._busy}
                                 @click=${(e: Event) => {
                                   e.stopPropagation();
@@ -370,8 +370,8 @@ export class UnraidDockerCard extends BaseUnraidCard {
                             `
                           : nothing}
                         <button
-                          class="btn-icon"
-                          style="padding: 2px; color: ${c.isRunning ? "var(--unraid-online)" : "var(--unraid-subtext)"};"
+                          class="btn-icon btn-compact"
+                          style="color: ${c.isRunning ? "var(--unraid-online)" : "var(--unraid-subtext)"};"
                           title="${c.isRunning ? "Stop" : "Start"} ${c.name}"
                           aria-label=${`${c.isRunning ? "Stop" : "Start"} ${c.name}`} ?disabled=${this._busy}
                           @click=${(e: Event) => {
@@ -394,11 +394,12 @@ export class UnraidDockerCard extends BaseUnraidCard {
                     <div class="list-row">
                       <div class="row-left">
                         <span class="status-dot ${c.isRunning ? "online" : "offline"}"></span>
-                        <span style="font-weight: var(--ha-font-weight-bold, 600); min-width: 0; flex: 1 1 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                        ${resourceIconTemplate(this, c.picture, "row")}
+                        <span style="font-weight: var(--ha-font-weight-bold, 700); min-width: 0; flex: 1 1 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                           ${c.name}
                         </span>
                         ${c.cpuPct !== undefined
-                          ? html`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${c.cpuPct}% CPU</span>`
+                          ? html`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${formatNumber(c.cpuPct, this.hass?.locale)}% CPU</span>`
                           : nothing}
                         ${c.memoryUsage
                           ? html`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${c.memoryUsage}</span>`
@@ -413,8 +414,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                         ${c.restartEntityId
                           ? html`
                               <button
-                                class="btn"
-                                style="padding: 3px var(--ha-space-2, 8px);"
+                                class="btn btn-compact"
                                 aria-label=${`Restart ${c.name}`} ?disabled=${this._busy}
                                 @click=${() => this.requestRestart(c.restartEntityId!, c.name)}
                               >
@@ -424,8 +424,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                             `
                           : nothing}
                         <button
-                          class="btn ${c.isRunning ? "btn" : "btn-primary"}"
-                          style="padding: 3px var(--ha-space-2, 8px);"
+                          class="btn btn-compact ${c.isRunning ? "" : "btn-primary"}"
                           aria-label=${`${c.isRunning ? "Stop" : "Start"} ${c.name}`} ?disabled=${this._busy}
                           @click=${() => this.handleToggle(c.switchEntityId, c.isRunning, c.name)}
                         >

@@ -3,7 +3,7 @@ import {
   NETWORK_CARD_TAG,
   NETWORK_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard, formatDataRate } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatDataRate, formatLinkSpeed } from "./dashboard-cards-base";
 import { UnraidNetworkCardEditor } from "./dashboard-cards-editor";
 import { fireEvent } from "./ha-types";
 import {
@@ -31,8 +31,7 @@ export class UnraidNetworkCard extends BaseUnraidCard {
     if (["unavailable", "unknown", "none", "--"].includes(clean)) return "";
     const num = Number(speedStr);
     if (isNaN(num)) return speedStr;
-    if (num >= 1000) return `${num / 1000} Gbps`;
-    return `${num} Mbps`;
+    return formatLinkSpeed(num, this.hass?.locale);
   }
 
   private handleMoreInfo(entityId?: string): void {
@@ -101,8 +100,8 @@ export class UnraidNetworkCard extends BaseUnraidCard {
                 const speedVal = iface.speed?.state || (iface.link?.attributes?.speed_mbps as string | number | undefined) || (iface.rx?.attributes?.network_speed as number | undefined);
                 const speedText = this.formatSpeed(speedVal != null ? String(speedVal) : undefined);
 
-                const rxRate = formatDataRate(iface.rx);
-                const txRate = formatDataRate(iface.tx);
+                const rxRate = formatDataRate(iface.rx, this.hass?.locale);
+                const txRate = formatDataRate(iface.tx, this.hass?.locale);
                 const totalRx = (iface.rx?.attributes?.total_received as string) || "";
                 const totalTx = (iface.tx?.attributes?.total_sent as string) || "";
 
@@ -125,7 +124,7 @@ export class UnraidNetworkCard extends BaseUnraidCard {
                           ${iconTemplate(mdiEthernet, 13)}
                           <span class="ltr-value">${iface.name}</span>
                         </span>
-                        <span class="ltr-value" style="font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-m, 14px);">
+                        <span class="ltr-value" style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-m, 14px);">
                           ${ipStr}
                         </span>
                       </span>
@@ -135,7 +134,7 @@ export class UnraidNetworkCard extends BaseUnraidCard {
                           ? html`
                               <span
                                 class="badge ltr-value"
-                                style="color: var(--unraid-info); background: color-mix(in srgb, var(--unraid-info) 12%, transparent); font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-s, 12px);"
+                                style="color: var(--unraid-info); background: color-mix(in srgb, var(--unraid-info) 12%, transparent); font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px);"
                               >
                                 ${speedText}
                               </span>

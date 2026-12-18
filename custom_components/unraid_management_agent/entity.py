@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from homeassistant.const import CONF_HOST
+from homeassistant.const import ATTR_ENTITY_PICTURE, CONF_HOST
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import ChildDeviceInfo, DeviceInfo
@@ -32,6 +32,7 @@ from .const import (
     DOMAIN,
     MANUFACTURER,
 )
+from .resource_icon import UnraidIconKind, resolve_resource_icon_url
 
 if TYPE_CHECKING:
     from .coordinator import UnraidDataUpdateCoordinator
@@ -476,6 +477,43 @@ def build_zfs_pool_device_info(
         translation_key="zfs_pool",
         translation_placeholders={"name": pool_name},
     )
+
+
+class UnraidContainerEntity(UnraidBaseEntity):
+    """
+    Base for entities of one Docker container.
+
+    Containers are found by name, which survives recreation (the ID does
+    not). The container's resource icon is the entity picture, falling back
+    to the platform's default picture.
+    """
+
+    # Tokenised picture URLs change on every setup; keep them out of history
+    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
+    _container_name: str
+
+    def _find_container(self) -> Any | None:
+        """Find this container in the coordinator data."""
+        data = self.coordinator.data
+        if not data or not data.containers:
+            return None
+        for container in data.containers:
+            if getattr(container, "name", None) == self._container_name:
+                return container
+        return None
+
+    @property
+    def entity_picture(self) -> str | None:
+        """Return the container's resource icon, else the default picture."""
+        return (
+            resolve_resource_icon_url(
+                self.coordinator.config_entry,
+                UnraidIconKind.DOCKER,
+                self._container_name,
+                self._find_container(),
+            )
+            or super().entity_picture
+        )
 
 
 class UnraidZFSPoolEntity(UnraidBaseEntity):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -71,7 +72,13 @@ def _coerce_corrupted_files(v: Any) -> list[str] | int | None:
     return None
 
 
+def _coerce_flag(v: Any) -> Any:
+    """Treat a missing (null) flag as False so it cannot fail a whole list."""
+    return False if v is None else v
+
+
 CoercedFloat = Annotated[float | None, BeforeValidator(_coerce_float)]
+CoercedFlag = Annotated[bool, BeforeValidator(_coerce_flag)]
 CoercedInt = Annotated[int | None, BeforeValidator(_coerce_int)]
 CorruptedFiles = Annotated[
     list[str] | int | None, BeforeValidator(_coerce_corrupted_files)
@@ -1106,9 +1113,28 @@ class ContainerInfo(BaseModel):
         None, description="Timestamp of the last update check"
     )
 
+    # Resource icon (agents from v2026.12.03; omitted by older agents)
+    icon_url: str | None = Field(None, description="External icon URL (http/https)")
+    has_local_icon: CoercedFlag = Field(
+        False, description="Whether /docker/{id}/icon serves a local raster icon"
+    )
+    icon_hash: str | None = Field(
+        None, description="Short SHA-256 of the local icon, equal to its ETag"
+    )
+
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceIcon:
+    """A local resource icon served by the agent (validated raster bytes)."""
+
+    content: bytes
+    content_type: str
+    # Unquoted ETag, equal to the resource's icon_hash
+    etag: str | None = None
 
 
 VMState = Literal["running", "stopped", "paused", "shut off", "crashed", "suspended"]
@@ -1151,6 +1177,15 @@ class VMInfo(BaseModel):
     # Configuration
     autostart: bool | None = Field(None, description="VM autostart enabled")
     persistent: bool | None = Field(None, description="VM is persistent")
+
+    # Resource icon (agents from v2026.12.03; omitted by older agents)
+    icon_url: str | None = Field(None, description="External icon URL (http/https)")
+    has_local_icon: CoercedFlag = Field(
+        False, description="Whether /vm/{id}/icon serves a local raster icon"
+    )
+    icon_hash: str | None = Field(
+        None, description="Short SHA-256 of the local icon, equal to its ETag"
+    )
 
     timestamp: str | None = Field(None, description="Data collection timestamp")
 

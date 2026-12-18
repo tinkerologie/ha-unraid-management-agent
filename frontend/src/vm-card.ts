@@ -12,6 +12,7 @@ import {
   mdiRestart,
 } from "./icons";
 import { registerDashboardCard } from "./register-dashboard-card";
+import { resourceIconTemplate } from "./resource-icon";
 
 interface VmItem {
   id: string;
@@ -19,6 +20,7 @@ interface VmItem {
   isRunning: boolean;
   status: string;
   switchEntityId: string;
+  picture?: unknown;
   rebootEntityId?: string;
 }
 
@@ -74,6 +76,7 @@ export class UnraidVmCard extends BaseUnraidCard {
         isRunning,
         status,
         switchEntityId: sw.entity_id,
+        picture: sw.attributes.entity_picture,
         rebootEntityId: reboot?.entity_id,
       });
     }
@@ -112,6 +115,7 @@ export class UnraidVmCard extends BaseUnraidCard {
                   <div class="list-row">
                     <div class="row-left">
                       <span class="status-dot ${v.isRunning ? "online" : "offline"}"></span>
+                      ${resourceIconTemplate(this, v.picture, "row")}
                       <div class="vm-labels">
                         <span class="entity-name" title=${v.name}>${v.name}</span>
                         <span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext); text-transform: capitalize;">
@@ -123,8 +127,7 @@ export class UnraidVmCard extends BaseUnraidCard {
                       ${v.rebootEntityId
                         ? html`
                             <button
-                              class="btn"
-                              style="padding: 3px var(--ha-space-2, 8px);"
+                              class="btn btn-compact"
                               title="Reboot VM"
                               @click=${() => this.pressButton(v.rebootEntityId!)}
                             >
@@ -134,8 +137,7 @@ export class UnraidVmCard extends BaseUnraidCard {
                           `
                         : nothing}
                       <button
-                        class="btn ${v.isRunning ? "btn" : "btn-primary"}"
-                        style="padding: 3px var(--ha-space-2, 8px);"
+                        class="btn btn-compact ${v.isRunning ? "" : "btn-primary"}"
                         @click=${() => this.handleToggle(v.switchEntityId, v.isRunning, v.name)}
                       >
                         ${iconTemplate(mdiPower, 13)}
