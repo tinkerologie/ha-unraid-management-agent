@@ -31,6 +31,11 @@ _Avoid_: Physical device, individual container, individual VM.
 A Home Assistant device representing an individual server resource, such as a container, VM, GPU, or pool.
 _Avoid_: Separate server, additional configured server.
 
+**Resource icon**:
+The image Unraid shows for a Docker container or VM: a local icon file on the server, or an external icon URL.
+Home Assistant shows it as the resource's entity picture.
+_Avoid_: Entity icon or MDI icon, which are the integration's fallback symbols.
+
 **Entity**:
 One Home Assistant representation of a reading, condition, event, update, or supported control for a configured server.
 _Avoid_: Device when referring to an individual reading or control.

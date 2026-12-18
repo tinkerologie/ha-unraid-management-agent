@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 from .exceptions import (
     UnraidAPIError,
@@ -18,6 +18,7 @@ from .exceptions import (
     UnraidTimeoutError,
     UnraidValidationError,
 )
+from .icons import INVALID_ICON, MAX_RESOURCE_ICON_BYTES, validate_resource_icon
 from .models import (
     ActionResponse,
     AlertHistoryResponse,
@@ -76,6 +77,7 @@ from .models import (
     ProcessList,
     RegistrationInfo,
     RemoteSharesResponse,
+    ResourceIcon,
     ServiceStatus,
     ShareConfig,
     ShareInfo,
@@ -111,6 +113,15 @@ _DEFAULT_CONCURRENCY: int = 10  # max simultaneous API requests
 # Container updates download images before returning;
 # the agent allows a container update up to 10 minutes.
 _UPDATE_TIMEOUT: float = 1200.0  # seconds
+_ICON_CHUNK_BYTES: int = 64 * 1024
+
+
+def _unquote_etag(value: str | None) -> str | None:
+    """Return an ETag header value without its weak prefix and quotes."""
+    if not value:
+        return None
+    value = value.strip().removeprefix("W/").strip('"')
+    return value or None
 
 
 class UnraidClient:
@@ -406,6 +417,85 @@ class UnraidClient:
                         error_code="REQUEST_FAILED",
                         status_code=response.status,
                     )
+        except aiohttp.ClientError as e:
+            raise UnraidConnectionError(
+                f"Unable to connect to Unraid API at {url}: {e!s}"
+            ) from e
+        except TimeoutError as e:
+            raise UnraidTimeoutError(f"Request to {url} timed out") from e
+
+    async def _request_icon(
+        self, endpoint: str, etag: str | None = None
+    ) -> ResourceIcon | None:
+        """
+        Fetch a resource icon, reading at most the icon size cap.
+
+        Args:
+            endpoint: Icon endpoint path
+            etag: Unquoted ETag of a copy the caller already holds
+
+        Returns:
+            The validated icon, or None when ``etag`` is still current (304)
+
+        Raises:
+            UnraidAuthenticationError: If the API token is rejected
+            UnraidNotFoundError: If the resource has no local icon
+            UnraidConnectionError: If unable to connect to the API
+            UnraidAPIError: For other errors, and with error code
+                ``INVALID_ICON`` for non-raster or oversized payloads
+
+        """
+        import aiohttp
+
+        url = urljoin(self.base_url + "/", endpoint.lstrip("/"))
+        session = await self._ensure_session()
+        headers = dict(self._headers)
+        if etag:
+            headers["If-None-Match"] = f'"{etag}"'
+
+        try:
+            async with (
+                self._semaphore,
+                session.request(
+                    method="GET",
+                    url=url,
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=self.timeout),
+                ) as response,
+            ):
+                if response.status == 304:
+                    return None
+                if response.status == 401:
+                    msg = "API token rejected"
+                    raise UnraidAuthenticationError(msg, status_code=401)
+                if response.status == 404:
+                    msg = "Icon not found"
+                    raise UnraidNotFoundError(msg, status_code=404)
+                if response.status != 200:
+                    raise UnraidAPIError(
+                        f"HTTP {response.status}",
+                        error_code="REQUEST_FAILED",
+                        status_code=response.status,
+                    )
+                declared = response.headers.get("Content-Length", "")
+                if declared.isdigit() and int(declared) > MAX_RESOURCE_ICON_BYTES:
+                    msg = "Icon size is out of bounds"
+                    raise UnraidAPIError(msg, error_code=INVALID_ICON)
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(_ICON_CHUNK_BYTES):
+                    body += chunk
+                    if len(body) > MAX_RESOURCE_ICON_BYTES:
+                        msg = "Icon size is out of bounds"
+                        raise UnraidAPIError(msg, error_code=INVALID_ICON)
+                content = bytes(body)
+                content_type = validate_resource_icon(
+                    response.headers.get("Content-Type"), content
+                )
+                return ResourceIcon(
+                    content=content,
+                    content_type=content_type,
+                    etag=_unquote_etag(response.headers.get("ETag")),
+                )
         except aiohttp.ClientError as e:
             raise UnraidConnectionError(
                 f"Unable to connect to Unraid API at {url}: {e!s}"
@@ -748,6 +838,27 @@ class UnraidClient:
         """
         data = await self._request("GET", f"/docker/{container_id}")
         return ContainerInfo.model_validate(data)
+
+    async def get_docker_icon(
+        self, container_ref: str, *, etag: str | None = None
+    ) -> ResourceIcon | None:
+        """
+        Get a container's local icon (agents from v2026.12.03).
+
+        Args:
+            container_ref: Container name (stable across recreation) or ID
+            etag: Unquoted ETag (``icon_hash``) of a copy already held
+
+        Returns:
+            The raster icon, or None when ``etag`` is still current
+
+        Raises:
+            UnraidNotFoundError: If the container has no local icon
+
+        """
+        return await self._request_icon(
+            f"/docker/{quote(container_ref, safe='')}/icon", etag
+        )
 
     async def start_container(self, container_id: str) -> ActionResponse:
         """

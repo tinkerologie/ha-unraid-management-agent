@@ -24,6 +24,7 @@ import logging
 from typing import Any
 
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
+from homeassistant.const import ATTR_ENTITY_PICTURE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -38,6 +39,7 @@ from .entity import (
     container_devices_enabled,
     read_only_enabled,
 )
+from .resource_icon import resolve_resource_icon_url
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -320,6 +322,8 @@ class UnraidContainerUpdate(_UnraidUpdateBase):
     """
 
     _failed_translation_key = "container_update_failed"
+    # Tokenised picture URLs change on every setup; keep them out of history
+    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
 
     def __init__(
         self, coordinator: UnraidDataUpdateCoordinator, container_name: str
@@ -364,6 +368,24 @@ class UnraidContainerUpdate(_UnraidUpdateBase):
     def available(self) -> bool:
         """Return True while the container exists."""
         return super().available and self._find_container() is not None
+
+    @property
+    def entity_picture(self) -> str | None:
+        """
+        Return the container's resource icon, else the brand icon.
+
+        Update entities show the integration's brand icon by default; that
+        stays the fallback so containers without an icon look as before.
+        """
+        return (
+            resolve_resource_icon_url(
+                self.coordinator.config_entry,
+                "docker",
+                self._container_name,
+                self._find_container(),
+            )
+            or super().entity_picture
+        )
 
     @property
     def title(self) -> str | None:

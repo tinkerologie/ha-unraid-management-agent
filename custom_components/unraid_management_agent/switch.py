@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import ATTR_ENTITY_PICTURE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -30,6 +31,7 @@ from .entity import (
     find_vm,
     vm_devices_enabled,
 )
+from .resource_icon import resolve_resource_icon_url
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -144,6 +146,8 @@ class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
 
     _attr_icon = "mdi:docker"
     _attr_assumed_state = False
+    # Tokenised picture URLs change on every setup; keep them out of history
+    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
 
     def __init__(
         self,
@@ -202,6 +206,16 @@ class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
                 container, "container_id", None
             )
         return None
+
+    @property
+    def entity_picture(self) -> str | None:
+        """Return the container's resource icon, if it has one."""
+        return resolve_resource_icon_url(
+            self.coordinator.config_entry,
+            "docker",
+            self._container_name,
+            self._find_container(),
+        )
 
     @property
     def is_on(self) -> bool:
@@ -471,6 +485,8 @@ class UnraidContainerAutostartSwitch(UnraidBaseEntity, SwitchEntity):
 
     _attr_icon = "mdi:rocket-launch"
     _attr_assumed_state = False
+    # Tokenised picture URLs change on every setup; keep them out of history
+    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
     _attr_entity_registry_enabled_default = False
 
     def __init__(
@@ -523,6 +539,16 @@ class UnraidContainerAutostartSwitch(UnraidBaseEntity, SwitchEntity):
                 container, "container_id", None
             )
         return None
+
+    @property
+    def entity_picture(self) -> str | None:
+        """Return the container's resource icon, if it has one."""
+        return resolve_resource_icon_url(
+            self.coordinator.config_entry,
+            "docker",
+            self._container_name,
+            self._find_container(),
+        )
 
     @property
     def available(self) -> bool:
