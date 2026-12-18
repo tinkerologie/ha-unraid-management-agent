@@ -6,7 +6,9 @@ import {
   formatDataRate,
   formatDataSize,
   formatFriendlyDateTime,
+  formatLinkSpeed,
   formatNumber,
+  formatStateValue,
 } from "../src/dashboard-cards-base";
 import { UnraidSharesCard, formatShareName } from "../src/shares-card";
 import { UnraidDockerCard } from "../src/docker-card";
@@ -2482,6 +2484,17 @@ describe("Home Assistant locale formatting", () => {
     );
   });
 
+  it("defaults to at most two fraction digits like Home Assistant, including number_format none", () => {
+    // HA's getDefaultFormatOptions: { maximumFractionDigits: 2, ...options }; "none" is en-US without grouping
+    expect(formatNumber(1234.5678, locale({ number_format: "none", language: "de" }))).toBe("1234.57");
+    expect(formatNumber(1234.5, locale({ number_format: "none", language: "de" }))).toBe("1234.5");
+    expect(formatNumber(1234.5678, locale({ language: "de" }))).toBe("1.234,57");
+    expect(formatNumber(0.125, locale({ number_format: "comma_decimal" }), { maximumFractionDigits: 3 })).toBe(
+      "0.125"
+    );
+    expect(formatNumber(2, locale({ number_format: "comma_decimal" }), { minimumFractionDigits: 3 })).toBe("2.000");
+  });
+
   it("formats data rates and sizes with the user's decimal separator", () => {
     const entity = (state: string, unit?: string) => ({
       entity_id: "sensor.x",
@@ -2584,6 +2597,123 @@ describe("Home Assistant locale formatting", () => {
     expect(german).toContain("1,5 GB");
     const storage = await renderWithLocale(new UnraidStorageCard(), hass, locale({ time_format: "24" }));
     expect(storage).toContain("Last check: Jan 13, 2026, 15:16");
+  });
+
+  it("formats state values like Home Assistant numeric states", () => {
+    const de = locale({ language: "de" });
+    expect(formatStateValue("1234.50", de)).toBe("1.234,50");
+    expect(formatStateValue(" 7 ", de)).toBe("7");
+    expect(formatStateValue(1.239, de)).toBe("1,24");
+    expect(formatStateValue("Online", de)).toBe("Online");
+    expect(formatStateValue("unavailable", de)).toBeUndefined();
+    expect(formatStateValue(Number.NaN, de)).toBeUndefined();
+    expect(formatStateValue(undefined, de)).toBeUndefined();
+    expect(formatLinkSpeed(100, de)).toBe("100 Mbps");
+    expect(formatLinkSpeed(10000, de)).toBe("10 Gbps");
+  });
+
+  it("docker card formats container CPU and memory with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_docker_container_plex_cpu"] = sensor("sensor.cube_docker_container_plex_cpu", "12.3456", {
+      unit_of_measurement: "%",
+    });
+    hass.states["sensor.cube_docker_container_plex_memory_usage"] = sensor(
+      "sensor.cube_docker_container_plex_memory_usage",
+      "1536.5",
+      { unit_of_measurement: "MB" }
+    );
+    hass.entities = {
+      "sensor.cube_docker_container_plex_cpu": {
+        entity_id: "sensor.cube_docker_container_plex_cpu",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "container_cpu",
+      },
+      "sensor.cube_docker_container_plex_memory_usage": {
+        entity_id: "sensor.cube_docker_container_plex_memory_usage",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "container_memory_usage",
+      },
+    };
+    const card = new UnraidDockerCard();
+    (card as any)._viewMode = "list";
+    const text = await renderWithLocale(card, hass, locale({ language: "de" }));
+    expect(text).toContain("12,35% CPU");
+    expect(text).toContain("1,5 GB");
+  });
+
+  it("UPS card formats power, output voltage and energy with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_ups_power"] = sensor("sensor.cube_ups_power", "1234.5", { unit_of_measurement: "W" });
+    hass.states["sensor.cube_ups_output_voltage"] = sensor("sensor.cube_ups_output_voltage", "230.4", {
+      unit_of_measurement: "V",
+    });
+    hass.states["sensor.cube_ups_energy"] = sensor("sensor.cube_ups_energy", "1.25", { unit_of_measurement: "kWh" });
+    const de = locale({ language: "de" });
+    const text = await renderWithLocale(new UnraidUpsCard(), hass, de);
+    expect(text).toContain("1.234,5 W");
+    expect(text).toContain("230,4 V");
+    // Energy takes the voltage's place when the UPS reports no output voltage
+    delete hass.states["sensor.cube_ups_output_voltage"];
+    expect(await renderWithLocale(new UnraidUpsCard(), hass, de)).toContain("1,25 kWh");
+  });
+
+  it("server and network cards format temperature, power and link speed with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_cpu_temperature"] = sensor("sensor.cube_cpu_temperature", "45.5", {
+      unit_of_measurement: "°C",
+    });
+    hass.states["sensor.cube_cpu_power"] = sensor("sensor.cube_cpu_power", "65.25", { unit_of_measurement: "W" });
+    hass.states["sensor.cube_network_eth0_speed"] = sensor("sensor.cube_network_eth0_speed", "2500", {
+      unit_of_measurement: "Mbps",
+    });
+    // Without transfer rates the server card shows the link speed instead
+    delete hass.states["sensor.cube_network_eth0_rx_throughput"];
+    delete hass.states["sensor.cube_network_eth0_tx_throughput"];
+    const de = locale({ language: "de" });
+    const server = await renderWithLocale(new UnraidServerCard(), hass, de);
+    expect(server).toContain("45,5°C");
+    expect(server).toContain("65,25W");
+    expect(server).toContain("2,5 Gbps");
+    expect(await renderWithLocale(new UnraidNetworkCard(), hass, de)).toContain("2,5 Gbps");
+  });
+
+  it("unassigned devices card formats size and temperature with hass.locale", async () => {
+    const hass = createMockHass();
+    hass.states["sensor.cube_unassigned_device_dev1_size"] = sensor("sensor.cube_unassigned_device_dev1_size", "1234.5", {
+      unit_of_measurement: "GB",
+      filesystem: "exfat",
+    });
+    hass.states["sensor.cube_unassigned_device_dev1_temperature"] = sensor(
+      "sensor.cube_unassigned_device_dev1_temperature",
+      "38.5"
+    );
+    const text = await renderWithLocale(new UnraidUnassignedDevicesCard(), hass, locale({ language: "de" }));
+    expect(text).toContain("1.234,5 GB");
+    expect(text).toContain("38,5°C");
+  });
+
+  it("storage card formats disk temperatures with hass.locale digits", async () => {
+    const hass = createMockHass();
+    for (const id of Object.keys(hass.states)) {
+      if (id.includes("_disk_")) delete hass.states[id];
+    }
+    hass.states["sensor.cube_disk_cache_health"] = sensor("sensor.cube_disk_cache_health", "PASSED", {
+      spin_state: "active",
+      temperature: "41.5 °C",
+    });
+    hass.states["sensor.cube_disk_disk1_usage"] = sensor("sensor.cube_disk_disk1_usage", "50", {
+      spin_state: "active",
+      temperature: 39.5,
+    });
+    hass.states["sensor.cube_disk_disk2_usage"] = sensor("sensor.cube_disk_disk2_usage", "50", { spin_state: "active" });
+    hass.states["sensor.cube_disk_disk2_temperature"] = sensor("sensor.cube_disk_disk2_temperature", "38.5");
+    // Rows show whole degrees; Persian uses its own digits
+    const text = await renderWithLocale(new UnraidStorageCard(), hass, locale({ language: "fa" }));
+    expect(text).toContain("۴۲°C");
+    expect(text).toContain("۴۰°C");
+    expect(text).toContain("۳۹°C");
   });
 
   it("ZFS and GPU cards format decimal sizes and energy with hass.locale", async () => {

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 from datetime import timedelta
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiohttp.test_utils import make_mocked_request
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import ATTR_ENTITY_PICTURE
 from homeassistant.core import HomeAssistant
@@ -38,6 +42,10 @@ from custom_components.unraid_management_agent.const import (
 )
 from custom_components.unraid_management_agent.diagnostics import (
     async_get_config_entry_diagnostics,
+)
+from custom_components.unraid_management_agent.resource_icon import (
+    ICON_PROXY_URL,
+    UnraidResourceIconView,
 )
 from custom_components.unraid_management_agent.switch import (
     _make_unique_key,
@@ -326,6 +334,7 @@ async def test_icon_proxy_serves_local_icon(
     assert await response.read() == PNG
     assert response.headers["Content-Type"] == "image/png"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
     assert response.headers["ETag"] == f'"{PLEX_HASH}"'
     # The URL changes with the hash, so this response never changes
     assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
@@ -356,6 +365,7 @@ async def test_icon_proxy_revalidates_without_matching_version(
     assert response.status == HTTPStatus.NOT_MODIFIED
     assert await response.read() == b""
     assert response.headers["ETag"] == f'"{PLEX_HASH}"'
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
     assert mock_async_unraid_client.get_docker_icon.await_count == 1
 
     # A different copy in the browser gets the current bytes
@@ -579,6 +589,116 @@ async def test_icon_proxy_upstream_failures(
     assert response.status == status
     body = await response.read()
     assert b"<svg" not in body
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+async def test_icon_proxy_ignores_malformed_upstream_etag(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """A malformed ETag from any icon source is never echoed to browsers."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    mock_async_unraid_client.get_docker_icon.return_value = ResourceIcon(
+        content=PNG, content_type="image/png", etag='bad"\r\nX-Evil: 1'
+    )
+    client = await hass_client_no_auth()
+
+    response = await client.get(f"{ICON_PATH}/plex", params={"token": _token(entry)})
+
+    assert response.status == HTTPStatus.OK
+    assert response.headers["ETag"] == f'"{PLEX_HASH}"'
+    assert "X-Evil" not in response.headers
+
+
+def _blocking_fetch(client: MagicMock) -> asyncio.Event:
+    """Make the Docker icon fetch wait until the returned event is set."""
+    release = asyncio.Event()
+    icon = ResourceIcon(content=PNG, content_type="image/png", etag=PLEX_HASH)
+
+    async def fetch(*_args: Any, **_kwargs: Any) -> ResourceIcon:
+        await release.wait()
+        return icon
+
+    client.get_docker_icon = AsyncMock(side_effect=fetch)
+    return release
+
+
+async def test_icon_proxy_coalesces_concurrent_cold_requests(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """Concurrent requests for an uncached icon share one agent fetch."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    release = _blocking_fetch(mock_async_unraid_client)
+    client = await hass_client_no_auth()
+    params = {"token": _token(entry), "v": PLEX_HASH}
+
+    requests = [
+        asyncio.ensure_future(client.get(f"{ICON_PATH}/plex", params=params))
+        for _ in range(5)
+    ]
+    await asyncio.sleep(0.05)
+    release.set()
+    responses = await asyncio.gather(*requests)
+
+    for response in responses:
+        assert response.status == HTTPStatus.OK
+        assert await response.read() == PNG
+    assert mock_async_unraid_client.get_docker_icon.await_count == 1
+
+
+async def test_icon_proxy_shared_fetch_survives_cancelled_request(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """A request that goes away does not cancel the fetch others wait on."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    release = _blocking_fetch(mock_async_unraid_client)
+    view = UnraidResourceIconView(hass)
+
+    def request() -> Any:
+        return make_mocked_request(
+            "GET", f"{ICON_PATH}/plex?token={_token(entry)}&v={PLEX_HASH}"
+        )
+
+    first = asyncio.ensure_future(view.get(request(), ENTRY_ID, "docker", "plex"))
+    second = asyncio.ensure_future(view.get(request(), ENTRY_ID, "docker", "plex"))
+    await asyncio.sleep(0)
+    first.cancel()
+    await asyncio.sleep(0)
+    release.set()
+
+    response = await second
+    assert first.cancelled()
+    assert response.status == HTTPStatus.OK
+    assert response.body == PNG
+    assert mock_async_unraid_client.get_docker_icon.await_count == 1
+
+
+async def test_icon_proxy_unload_cancels_in_flight_fetch(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """Unloading the entry cancels its icon fetches; waiters get a 502."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    _blocking_fetch(mock_async_unraid_client)
+    view = UnraidResourceIconView(hass)
+    pending = asyncio.ensure_future(
+        view.get(
+            make_mocked_request(
+                "GET", f"{ICON_PATH}/plex?token={_token(entry)}&v={PLEX_HASH}"
+            ),
+            ENTRY_ID,
+            "docker",
+            "plex",
+        )
+    )
+    await asyncio.sleep(0)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    response = await asyncio.wait_for(pending, timeout=5)
+    assert response.status == HTTPStatus.BAD_GATEWAY
     assert response.headers["Cache-Control"] == "no-store"
 
 
@@ -925,3 +1045,15 @@ async def test_diagnostics_redact_vm_icon_url(
     assert windows["icon_url"] == "**REDACTED**"
     assert windows["icon_hash"] == WIN_HASH
     assert windows["has_local_icon"] is True
+
+
+def test_frontend_proxy_prefix_matches_icon_proxy_url() -> None:
+    """The cards' URL allowlist accepts exactly the proxy URLs we emit."""
+    source = (
+        Path(__file__).parents[1] / "frontend" / "src" / "resource-icon.ts"
+    ).read_text(encoding="utf-8")
+    match = re.search(r'^const PROXY_PREFIX = "([^"]+)";$', source, re.MULTILINE)
+    assert match is not None, "PROXY_PREFIX not found in resource-icon.ts"
+
+    url = ICON_PROXY_URL.format(entry_id="entry", kind="docker", resource_id="plex")
+    assert url == f"{match[1]}entry/docker/plex"

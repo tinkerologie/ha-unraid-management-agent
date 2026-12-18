@@ -149,3 +149,37 @@ test("transitions follow Home Assistant motion tokens", async ({ page }) => {
   expect(await computed(page, "docker-card", ".btn", ["transition-duration"])).toEqual(["0.4s"]);
   expect(await computed(page, "storage-card", ".progress-fill", ["transition-duration"])).toEqual(["0.6s"]);
 });
+
+test("compact controls keep their original pixel sizes", async ({ page }) => {
+  // #337 swapped raw pixels for tokens without altering card layouts
+  const box = (card: string, selector: string) =>
+    page.evaluate(
+      ({ card, selector }) => {
+        const el = document.getElementById(card)!.shadowRoot!.querySelector(selector)!;
+        const { width, height } = el.getBoundingClientRect();
+        return { width, height };
+      },
+      { card, selector }
+    );
+  const sides = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
+
+  expect(await computed(page, "docker-card", ".btn-icon.btn-compact", sides)).toEqual(["2px", "2px", "2px", "2px"]);
+  // The tap-target minimum, not the padding, sets the outer size
+  expect(await box("docker-card", ".btn-icon.btn-compact")).toEqual({ width: 48, height: 48 });
+  expect(await computed(page, "vm-card", ".btn.btn-compact", sides)).toEqual(["3px", "8px", "3px", "8px"]);
+  expect(await computed(page, "shares-card", ".badge.badge-compact", sides)).toEqual(["1px", "8px", "1px", "8px"]);
+  const badge = await page.evaluate(() => {
+    for (const card of document.querySelectorAll("#container > *")) {
+      const el = card.shadowRoot?.querySelector(".badge:not(.badge-compact)");
+      if (el) return getComputedStyle(el).padding;
+    }
+    return undefined;
+  });
+  expect(badge).toBe("3px 8px");
+
+  // Still token-backed: a theme's spacing scale moves them
+  await applyTheme(page, { "--ha-space-1": "8px" });
+  expect(await computed(page, "docker-card", ".btn-icon.btn-compact", ["padding-top"])).toEqual(["4px"]);
+  // .btn transitions all properties, so wait for the padding to settle
+  await expect.poll(() => computed(page, "vm-card", ".btn.btn-compact", ["padding-top"])).toEqual(["6px"]);
+});

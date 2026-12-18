@@ -194,7 +194,7 @@ export const dashboardCardStyles = [
       display: inline-flex;
       align-items: center;
       gap: var(--ha-space-2, 8px);
-      padding: 3px var(--ha-space-2, 8px);
+      padding: calc(var(--ha-space-1, 4px) * 0.75) var(--ha-space-2, 8px);
       border-radius: var(--ha-border-radius-md, 8px);
       font-size: var(--ha-font-size-s, 12px);
       font-weight: var(--ha-font-weight-bold, 700);
@@ -517,13 +517,14 @@ export const dashboardCardStyles = [
       cursor: pointer;
     }
 
-    /* Compact controls inside dense rows and tiles. */
+    /* Compact controls inside dense rows and tiles: 3px 8px and 2px at the
+       default spacing scale, the sizes these rows were designed with. */
     .btn.btn-compact {
-      padding: var(--ha-space-1, 4px) var(--ha-space-2, 8px);
+      padding: calc(var(--ha-space-1, 4px) * 0.75) var(--ha-space-2, 8px);
     }
 
     .btn-icon.btn-compact {
-      padding: var(--ha-space-1, 4px);
+      padding: calc(var(--ha-space-1, 4px) / 2);
     }
 
     .badge.badge-compact {

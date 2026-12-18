@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urljoin
 
 from .exceptions import (
@@ -18,7 +18,12 @@ from .exceptions import (
     UnraidTimeoutError,
     UnraidValidationError,
 )
-from .icons import INVALID_ICON, MAX_RESOURCE_ICON_BYTES, validate_resource_icon
+from .icons import (
+    INVALID_ICON,
+    MAX_RESOURCE_ICON_BYTES,
+    valid_icon_hash,
+    validate_resource_icon,
+)
 from .models import (
     ActionResponse,
     AlertHistoryResponse,
@@ -113,15 +118,14 @@ _DEFAULT_CONCURRENCY: int = 10  # max simultaneous API requests
 # Container updates download images before returning;
 # the agent allows a container update up to 10 minutes.
 _UPDATE_TIMEOUT: float = 1200.0  # seconds
-_ICON_CHUNK_BYTES: int = 64 * 1024
+_ICON_CHUNK_BYTES: Final = 64 * 1024
 
 
 def _unquote_etag(value: str | None) -> str | None:
-    """Return an ETag header value without its weak prefix and quotes."""
+    """Return an icon ETag without its weak prefix and quotes, if well formed."""
     if not value:
         return None
-    value = value.strip().removeprefix("W/").strip('"')
-    return value or None
+    return valid_icon_hash(value.strip().removeprefix("W/").strip('"'))
 
 
 class UnraidClient:
@@ -451,7 +455,7 @@ class UnraidClient:
         session = await self._ensure_session()
         headers = dict(self._headers)
         if etag:
-            headers["If-None-Match"] = f'"{etag}"'
+            headers[aiohttp.hdrs.IF_NONE_MATCH] = f'"{etag}"'
 
         try:
             async with (
@@ -477,7 +481,7 @@ class UnraidClient:
                         error_code="REQUEST_FAILED",
                         status_code=response.status,
                     )
-                declared = response.headers.get("Content-Length", "")
+                declared = response.headers.get(aiohttp.hdrs.CONTENT_LENGTH, "")
                 if declared.isdigit() and int(declared) > MAX_RESOURCE_ICON_BYTES:
                     msg = "Icon size is out of bounds"
                     raise UnraidAPIError(msg, error_code=INVALID_ICON)
@@ -489,12 +493,12 @@ class UnraidClient:
                         raise UnraidAPIError(msg, error_code=INVALID_ICON)
                 content = bytes(body)
                 content_type = validate_resource_icon(
-                    response.headers.get("Content-Type"), content
+                    response.headers.get(aiohttp.hdrs.CONTENT_TYPE), content
                 )
                 return ResourceIcon(
                     content=content,
                     content_type=content_type,
-                    etag=_unquote_etag(response.headers.get("ETag")),
+                    etag=_unquote_etag(response.headers.get(aiohttp.hdrs.ETAG)),
                 )
         except aiohttp.ClientError as e:
             raise UnraidConnectionError(

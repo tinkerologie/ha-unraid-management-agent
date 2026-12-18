@@ -13,14 +13,16 @@ find a resource in coordinator data and how to fetch its icon from the agent.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import re
 import secrets
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
+from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urlencode, urlsplit
@@ -32,16 +34,16 @@ from homeassistant.helpers.http import HomeAssistantView
 from homeassistant.util.hass_dict import HassKey
 
 from .api import ResourceIcon, UnraidAPIError, UnraidClient, UnraidNotFoundError
-from .api.icons import validate_resource_icon
+from .api.icons import valid_icon_hash, validate_resource_icon
 from .const import DOMAIN
 
 if TYPE_CHECKING:
-    from .coordinator import UnraidConfigEntry, UnraidData
+    from .coordinator import UnraidConfigEntry, UnraidData, UnraidRuntimeData
 
 _LOGGER = logging.getLogger(__name__)
 
 ICON_PROXY_URL: Final = f"/api/{DOMAIN}/icon/{{entry_id}}/{{kind}}/{{resource_id}}"
-_VIEW_REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_icon_view_registered")
+_VIEW_REGISTERED: Final[HassKey[bool]] = HassKey(f"{DOMAIN}_icon_view_registered")
 
 # Cache bounds: icons are small, but each may be up to 2 MiB
 ICON_CACHE_TTL: Final = 3600.0  # seconds, matches the agent's max-age
@@ -50,7 +52,6 @@ ICON_CACHE_MAX_BYTES: Final = 16 * 1024 * 1024
 
 _MAX_RESOURCE_ID_LENGTH: Final = 255
 _MAX_ICON_URL_LENGTH: Final = 2048
-_ICON_HASH_PATTERN: Final = re.compile(r"[0-9a-f]{1,64}")
 _VM_ID_PATTERN: Final = re.compile(r"[0-9a-f]{32}")
 _IMMUTABLE: Final = "private, max-age=31536000, immutable"
 _REVALIDATE: Final = "private, no-cache"
@@ -63,6 +64,13 @@ def new_icon_token() -> str:
 
 
 # Icon sources ---------------------------------------------------------------
+
+
+class UnraidIconKind(StrEnum):
+    """Resource kinds with icons, as named in proxy URLs."""
+
+    DOCKER = "docker"
+    VM = "vm"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,9 +124,11 @@ async def _fetch_vm_icon(
 
 
 # Kinds the proxy serves; a kind is added by registering its source here
-ICON_SOURCES: dict[str, UnraidIconSource] = {
-    "docker": UnraidIconSource(find=_find_container, fetch=_fetch_docker_icon),
-    "vm": UnraidIconSource(find=_find_vm, fetch=_fetch_vm_icon),
+ICON_SOURCES: Final[Mapping[str, UnraidIconSource]] = {
+    UnraidIconKind.DOCKER: UnraidIconSource(
+        find=_find_container, fetch=_fetch_docker_icon
+    ),
+    UnraidIconKind.VM: UnraidIconSource(find=_find_vm, fetch=_fetch_vm_icon),
 }
 
 
@@ -126,10 +136,7 @@ ICON_SOURCES: dict[str, UnraidIconSource] = {
 
 
 def _icon_hash(resource: Any) -> str | None:
-    value = getattr(resource, "icon_hash", None)
-    if isinstance(value, str) and _ICON_HASH_PATTERN.fullmatch(value):
-        return value
-    return None
+    return valid_icon_hash(getattr(resource, "icon_hash", None))
 
 
 def _has_local_icon(resource: Any) -> bool:
@@ -191,6 +198,10 @@ def resolve_resource_icon_url(
 # Cache ----------------------------------------------------------------------
 
 
+# (kind, resource_id, icon_hash, etag sent to the agent)
+type _LoadKey = tuple[str, str, str | None, str | None]
+
+
 @dataclass(slots=True)
 class _CachedIcon:
     icon: ResourceIcon
@@ -218,6 +229,8 @@ class UnraidIconCache:
         self.ttl = ttl
         self.total_bytes = 0
         self._entries: OrderedDict[tuple[str, str], _CachedIcon] = OrderedDict()
+        # In-flight agent fetches, shared by concurrent requests
+        self.loads: dict[_LoadKey, asyncio.Task[ResourceIcon | None]] = {}
 
     def __len__(self) -> int:
         """Return the number of cached icons."""
@@ -263,6 +276,58 @@ class UnraidIconCache:
             self.total_bytes -= len(old.icon.content)
 
 
+# Loading --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _IconLoad:
+    """One fetch of a resource's icon from the agent."""
+
+    source: UnraidIconSource
+    kind: str
+    resource_id: str
+    icon_hash: str | None
+    cached: _CachedIcon | None
+    etag: str | None
+
+    @property
+    def key(self) -> _LoadKey:
+        # The ETag sent decides what a 304 means, so it is part of the key
+        return (self.kind, self.resource_id, self.icon_hash, self.etag)
+
+
+async def _load_icon(data: UnraidRuntimeData, load: _IconLoad) -> ResourceIcon | None:
+    """
+    Fetch, validate and cache an icon.
+
+    Returns the icon to serve, or None when the agent confirmed the
+    browser's own copy (the request's ETag) is current.
+    """
+    icon = await load.source.fetch(data.client, load.resource_id, load.etag)
+    if icon is None:
+        if load.cached is None:
+            return None
+        data.icon_cache.refresh(load.cached)
+        return load.cached.icon
+    validate_resource_icon(icon.content_type, icon.content)
+    # Sources are pluggable: never cache or echo a malformed ETag
+    icon = replace(icon, etag=valid_icon_hash(icon.etag))
+    data.icon_cache.put(load.kind, load.resource_id, load.icon_hash, icon)
+    return icon
+
+
+def _forget_load(
+    loads: dict[_LoadKey, asyncio.Task[ResourceIcon | None]],
+    key: _LoadKey,
+    task: asyncio.Task[ResourceIcon | None],
+) -> None:
+    if loads.get(key) is task:
+        del loads[key]
+    # Every waiter may have gone away; mark the outcome as retrieved
+    if not task.cancelled():
+        task.exception()
+
+
 # Proxy view -----------------------------------------------------------------
 
 
@@ -280,8 +345,7 @@ def _browser_etag(header: str | None) -> str | None:
     """Return the single ETag a browser revalidates with, if valid."""
     if not header or "," in header:
         return None
-    value = header.strip().removeprefix("W/").strip('"')
-    return value if _ICON_HASH_PATTERN.fullmatch(value) else None
+    return valid_icon_hash(header.strip().removeprefix("W/").strip('"'))
 
 
 def _loaded_entry(hass: HomeAssistant, entry_id: str) -> UnraidConfigEntry | None:
@@ -350,24 +414,49 @@ class UnraidResourceIconView(HomeAssistantView):
         # Revalidate a cached copy, or let the agent check the browser's copy
         etag = cached.icon.etag if cached else _browser_etag(if_none_match)
         try:
-            icon = await source.fetch(entry.runtime_data.client, resource_id, etag)
-            if icon is not None:
-                validate_resource_icon(icon.content_type, icon.content)
+            icon = await self._shared_load(
+                entry, _IconLoad(source, kind, resource_id, icon_hash, cached, etag)
+            )
         except UnraidNotFoundError:
             return web.Response(status=HTTPStatus.NOT_FOUND, headers=_NO_STORE)
         except UnraidAPIError as err:
             _LOGGER.debug("Icon for %s %s unavailable: %s", kind, resource_id, err)
             return web.Response(status=HTTPStatus.BAD_GATEWAY, headers=_NO_STORE)
+        except asyncio.CancelledError:
+            # The shared load was cancelled by unload, not this request
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise
+            return web.Response(status=HTTPStatus.BAD_GATEWAY, headers=_NO_STORE)
 
-        if icon is not None:
-            cache.put(kind, resource_id, icon_hash, icon)
-        elif cached is not None:
-            cache.refresh(cached)
-            icon = cached.icon
-        else:
+        if icon is None:
             # The browser's copy is current; nothing to cache
             return self._not_modified(request, etag, icon_hash)
         return self._icon_response(request, icon, icon_hash, if_none_match)
+
+    def _shared_load(
+        self, entry: UnraidConfigEntry, load: _IconLoad
+    ) -> Awaitable[ResourceIcon | None]:
+        """
+        Join or start the one agent fetch for this icon request.
+
+        Concurrent cold-cache requests share a single fetch. It runs as an
+        entry background task, so a request going away does not cancel it
+        for the others, and unloading the entry cancels it.
+        """
+        loads = entry.runtime_data.icon_cache.loads
+        key = load.key
+        task = loads.get(key)
+        if task is None:
+            task = entry.async_create_background_task(
+                self.hass,
+                _load_icon(entry.runtime_data, load),
+                f"{DOMAIN} icon {load.kind}",
+            )
+            if not task.done():
+                loads[key] = task
+                task.add_done_callback(lambda done: _forget_load(loads, key, done))
+        return asyncio.shield(task)
 
     @staticmethod
     def _headers(
@@ -380,13 +469,16 @@ class UnraidResourceIconView(HomeAssistantView):
             and request.query.get("v") == icon_hash
             and etag in (None, icon_hash)
         )
-        headers = {
-            "Cache-Control": _IMMUTABLE if versioned else _REVALIDATE,
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'",
+        headers: dict[str, str] = {
+            hdrs.CACHE_CONTROL: _IMMUTABLE if versioned else _REVALIDATE,
+            hdrs.X_CONTENT_TYPE_OPTIONS: "nosniff",
+            hdrs.CONTENT_SECURITY_POLICY: "default-src 'none'",
+            # Icons are for Home Assistant's own pages; other sites cannot embed
+            # them (or probe which tokens are valid) cross-origin
+            hdrs.CROSS_ORIGIN_RESOURCE_POLICY: "same-origin",
         }
         if etag:
-            headers["ETag"] = f'"{etag}"'
+            headers[hdrs.ETAG] = f'"{etag}"'
         return headers
 
     def _not_modified(

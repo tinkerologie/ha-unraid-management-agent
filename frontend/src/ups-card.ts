@@ -3,7 +3,7 @@ import {
   UPS_CARD_TAG,
   UPS_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatStateValue } from "./dashboard-cards-base";
 import { UnraidUpsCardEditor } from "./dashboard-cards-editor";
 import {
   mdiFlash,
@@ -89,17 +89,18 @@ export class UnraidUpsCard extends BaseUnraidCard {
     const loadPct = hasLoad && loadState ? Math.round(Number(loadState.state) || 0) : null;
 
     const hasPower = Boolean(powerState && powerState.state !== "unavailable" && powerState.state !== "unknown");
-    const powerW = hasPower && powerState ? `${powerState.state} W` : null;
+    const locale = this.hass?.locale;
+    const powerW = hasPower && powerState ? `${formatStateValue(powerState.state, locale)} W` : null;
 
     const runtimeFormatted = formatRuntime(runtimeState?.state, runtimeState?.attributes);
 
     const hasVoltage = Boolean(voltageOut && voltageOut.state !== "unavailable" && voltageOut.state !== "unknown");
-    const voltageV = hasVoltage && voltageOut ? `${voltageOut.state} V` : null;
+    const voltageV = hasVoltage && voltageOut ? `${formatStateValue(voltageOut.state, locale)} V` : null;
 
     const hasEnergy = Boolean(energyState && energyState.state !== "unavailable" && energyState.state !== "unknown");
     const energyFormatted =
       hasEnergy && energyState
-        ? `${energyState.state} ${energyState.attributes?.unit_of_measurement || "kWh"}`
+        ? `${formatStateValue(energyState.state, locale)} ${energyState.attributes?.unit_of_measurement || "kWh"}`
         : null;
 
     const hasHealth = Boolean(healthState && healthState.state !== "unavailable" && healthState.state !== "unknown");
