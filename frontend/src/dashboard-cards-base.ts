@@ -66,6 +66,10 @@ function numberFormatLocale(locale?: FrontendLocaleData): string | string[] | un
 /**
  * Format a number with the user's Home Assistant `number_format` and language,
  * falling back to the browser locale when `hass.locale` is unavailable.
+ *
+ * Like HA frontend's `formatNumber`, at most two fraction digits are shown
+ * unless `options` say otherwise, and `number_format: "none"` is en-US
+ * without grouping.
  */
 export function formatNumber(
   value: number,
@@ -73,8 +77,12 @@ export function formatNumber(
   options: Intl.NumberFormatOptions = {}
 ): string {
   const intlLocale = numberFormatLocale(locale);
-  const intlOptions: Intl.NumberFormatOptions =
-    locale?.number_format === "none" ? { ...options, useGrouping: false } : options;
+  const intlOptions: Intl.NumberFormatOptions = {
+    // Never below an explicit minimum, which would make Intl throw
+    maximumFractionDigits: Math.max(2, options.minimumFractionDigits ?? 0),
+    ...options,
+    ...(locale?.number_format === "none" ? { useGrouping: false } : {}),
+  };
   return cachedFormatter(
     numberFormatters,
     JSON.stringify([intlLocale, intlOptions]),

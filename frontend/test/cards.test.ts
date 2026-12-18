@@ -2482,6 +2482,17 @@ describe("Home Assistant locale formatting", () => {
     );
   });
 
+  it("defaults to at most two fraction digits like Home Assistant, including number_format none", () => {
+    // HA's getDefaultFormatOptions: { maximumFractionDigits: 2, ...options }; "none" is en-US without grouping
+    expect(formatNumber(1234.5678, locale({ number_format: "none", language: "de" }))).toBe("1234.57");
+    expect(formatNumber(1234.5, locale({ number_format: "none", language: "de" }))).toBe("1234.5");
+    expect(formatNumber(1234.5678, locale({ language: "de" }))).toBe("1.234,57");
+    expect(formatNumber(0.125, locale({ number_format: "comma_decimal" }), { maximumFractionDigits: 3 })).toBe(
+      "0.125"
+    );
+    expect(formatNumber(2, locale({ number_format: "comma_decimal" }), { minimumFractionDigits: 3 })).toBe("2.000");
+  });
+
   it("formats data rates and sizes with the user's decimal separator", () => {
     const entity = (state: string, unit?: string) => ({
       entity_id: "sensor.x",
