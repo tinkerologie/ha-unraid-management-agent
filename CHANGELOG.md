@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dashboard cards now honor Home Assistant's `--ha-card-box-shadow`, `--ha-card-backdrop-filter`, `--ha-card-header-color`, and `--ha-card-header-font-family` theme variables (headers keep the compact `--ha-font-size-l` size), use `--ha-font-family-body` instead of the non-standard `--ha-card-font-family`, and dim the confirmation dialog backdrop with `--ha-dialog-scrim-backdrop-filter` instead of the legacy `--mdc-dialog-scrim-color` (#339).
+- Card colors and status indicators fall back to Home Assistant's semantic `--ha-color-*` tokens when a theme does not set the classic variables, and hover/progress transitions use `--ha-animation-duration-fast`/`--ha-animation-duration-normal` (still disabled under reduced motion) (#339).
+- Replace raw-pixel inline paddings on Docker, VM, and share controls with shared token-backed classes, and align token fallbacks (font size, font weight) with Home Assistant's defaults (#339).
 - Format dashboard card timestamps, data sizes, transfer rates, ZFS ARC maximum, and GPU energy with the user's Home Assistant profile settings (`hass.locale` `language`, `number_format`, `time_format`, and `time_zone`), matching Home Assistant's own cards, and fall back to the browser locale when `hass.locale` is unavailable (#340).
 
 ## [2026.12.1] — 2026-12-13

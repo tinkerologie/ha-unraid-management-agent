@@ -5,18 +5,41 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       var(--ha-color-fill-primary-loud-resting, #03a9f4)
     );
     --unraid-accent: var(--unraid-primary);
-    --unraid-online: var(--success-color, #00883c);
-    --unraid-warning: var(--warning-color, #c94e00);
-    --unraid-error: var(--error-color, #db4437);
-    --unraid-standby: var(--disabled-text-color, #7a7a7a);
+    --unraid-online: var(
+      --success-color,
+      var(--ha-color-fill-success-loud-resting, #00883c)
+    );
+    --unraid-warning: var(
+      --warning-color,
+      var(--ha-color-fill-warning-loud-resting, #c94e00)
+    );
+    --unraid-error: var(
+      --error-color,
+      var(--ha-color-fill-danger-loud-resting, #db4437)
+    );
+    --unraid-standby: var(
+      --disabled-text-color,
+      var(--ha-color-text-disabled, #7a7a7a)
+    );
+    /* HA has no semantic info token; fall back to the primary accent. */
     --unraid-info: var(--info-color, var(--unraid-primary));
-    --unraid-card-bg: var(--ha-card-background, var(--card-background-color, #ffffff));
-    --unraid-border: var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+    --unraid-card-bg: var(
+      --ha-card-background,
+      var(--card-background-color, var(--ha-color-surface-default, #ffffff))
+    );
+    --unraid-border: var(
+      --ha-card-border-color,
+      var(--divider-color, var(--ha-color-border-neutral-quiet, #e0e0e0))
+    );
     --unraid-radius: var(--ha-card-border-radius, var(--ha-border-radius-lg, 12px));
     --unraid-text: var(--primary-text-color, var(--ha-color-text-primary, #212121));
     --unraid-subtext: var(
       --secondary-text-color,
       var(--ha-color-text-secondary, #5e5e5e)
+    );
+    --unraid-on-primary: var(
+      --text-primary-color,
+      var(--ha-color-on-primary-loud, #ffffff)
     );
     --unraid-focus: var(--ha-color-focus, var(--unraid-text));
   }
@@ -24,7 +47,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     :host {
       display: block;
       box-sizing: border-box;
-      font-family: var(--ha-card-font-family, var(--ha-font-family-body, inherit));
+      font-family: var(--ha-font-family-body, inherit);
       font-size: var(--ha-font-size-m, 14px);
     }
 
@@ -80,6 +103,8 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       background: var(--unraid-card-bg);
       border: var(--ha-card-border-width, 1px) solid var(--unraid-border);
       border-radius: var(--unraid-radius);
+      box-shadow: var(--ha-card-box-shadow, none);
+      backdrop-filter: var(--ha-card-backdrop-filter, none);
       color: var(--unraid-text);
     }
 
@@ -108,7 +133,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       font-size: var(--ha-font-size-m, 14px);
     }
 
@@ -131,6 +156,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     :host([embedded]) ha-card {
       border: none;
       box-shadow: none;
+      backdrop-filter: none;
       background: transparent;
       padding: 0;
     }
@@ -177,9 +203,11 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     }
 
     .header-title {
+      /* Compact density: --ha-font-size-l, not the 24px --ha-card-header-font-size. */
       font-size: var(--ha-font-size-l, 16px);
+      font-family: var(--ha-card-header-font-family, inherit);
       font-weight: var(--ha-font-weight-bold, 700);
-      color: var(--unraid-text);
+      color: var(--ha-card-header-color, var(--unraid-text));
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -209,7 +237,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       padding: 3px var(--ha-space-2, 8px);
       border-radius: var(--ha-border-radius-md, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       line-height: 1;
       white-space: nowrap;
     }
@@ -298,7 +326,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
 
     .ring-label {
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
       line-height: 1.1;
     }
@@ -323,7 +351,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       height: 100%;
       background: var(--fill-color, var(--unraid-accent));
       border-radius: var(--ha-border-radius-sm, 4px);
-      transition: width 0.3s ease;
+      transition: width var(--ha-animation-duration-normal, 250ms) ease;
     }
 
     /* Lists / Tables */
@@ -343,7 +371,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       border: 1px solid var(--unraid-border);
       gap: var(--ha-space-2, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      transition: border-color 0.2s ease;
+      transition: border-color var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .list-row:hover {
@@ -382,7 +410,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       border: 1px solid var(--unraid-border);
       gap: var(--ha-space-2, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      transition: border-color 0.2s ease;
+      transition: border-color var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .disk-row:hover {
@@ -432,7 +460,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     }
 
     .disk-name {
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -455,7 +483,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     }
 
     .disk-temp {
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       font-size: var(--ha-font-size-s, 12px);
       color: var(--unraid-text);
     }
@@ -474,7 +502,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
 
     .empty-title {
       font-size: var(--ha-font-size-m, 14px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
     }
 
@@ -493,12 +521,12 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       padding: var(--ha-space-1, 4px) var(--ha-space-3, 12px);
       border-radius: var(--ha-border-radius-md, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       border: 1px solid var(--unraid-border);
       background: color-mix(in srgb, var(--unraid-text) 6%, transparent);
       color: var(--unraid-text);
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: all var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .btn:hover {
@@ -512,7 +540,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
 
     .btn-primary {
       background: var(--unraid-accent);
-      color: var(--text-primary-color, #fff);
+      color: var(--unraid-on-primary);
       border-color: transparent;
     }
 
@@ -527,6 +555,19 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       background: transparent;
       color: var(--unraid-subtext);
       cursor: pointer;
+    }
+
+    /* Compact controls inside dense rows and tiles. */
+    .btn.btn-compact {
+      padding: var(--ha-space-1, 4px) var(--ha-space-2, 8px);
+    }
+
+    .btn-icon.btn-compact {
+      padding: var(--ha-space-1, 4px);
+    }
+
+    .badge.badge-compact {
+      padding-block: 1px;
     }
 
     .btn-icon:hover {
@@ -563,7 +604,11 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       color: var(--unraid-text);
       background: var(--unraid-card-bg);
     }
-    dialog::backdrop { background: var(--mdc-dialog-scrim-color, rgba(0, 0, 0, 0.32)); }
+    /* Match HA's dialog scrim: a themeable filter over the page, no colour layer. */
+    dialog::backdrop {
+      background: transparent;
+      backdrop-filter: var(--ha-dialog-scrim-backdrop-filter, brightness(68%));
+    }
     dialog h2 { margin-block-start: 0; font-size: var(--ha-font-size-xl, 20px); }
     .dialog-actions { display: flex; justify-content: flex-end; gap: var(--ha-space-2, 8px); }
 
@@ -618,7 +663,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       background: color-mix(in srgb, var(--unraid-text) 4%, transparent);
       border: 1px solid var(--unraid-border);
       gap: var(--ha-space-2, 8px);
-      transition: all 0.2s ease;
+      transition: all var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .container-tile:hover {
@@ -627,7 +672,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
 
     .tile-name {
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -641,7 +686,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       padding-inline: 0;
       justify-content: flex-start;
       text-align: start;
-      font-size: var(--ha-font-size-s, 14px);
+      font-size: var(--ha-font-size-s, 12px);
     }
 
 
@@ -689,7 +734,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
     }
 
     .detail-val {
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       color: var(--unraid-text);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -712,7 +757,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       padding: var(--ha-space-1, 4px) var(--ha-space-2, 8px);
       border-radius: var(--ha-border-radius-md, 8px);
       font-size: var(--ha-font-size-s, 12px);
-      font-weight: var(--ha-font-weight-bold, 600);
+      font-weight: var(--ha-font-weight-bold, 700);
       background: transparent;
       border: none;
       color: var(--unraid-subtext);
@@ -721,7 +766,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
       display: inline-flex;
       align-items: center;
       gap: var(--ha-space-1, 4px);
-      transition: all 0.2s ease;
+      transition: all var(--ha-animation-duration-fast, 150ms) ease;
     }
 
     .tab-btn:hover {
@@ -919,7 +964,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
         <div class="uma-card-content">
         ${this.renderHeader(this.config.title||`Storage Array & Disks`,`${a||`${i}%`} used of ${o||`Array`}${s?` (${s} Free)`:``}`,ct,g)}
         <div style="display: flex; flex-direction: column; gap: var(--ha-space-1, 4px);">
-          <div style="display: flex; justify-content: space-between; font-size: var(--ha-font-size-s, 12px); font-weight: var(--ha-font-weight-bold, 600);">
+          <div style="display: flex; justify-content: space-between; font-size: var(--ha-font-size-s, 12px); font-weight: var(--ha-font-weight-bold, 700);">
             <span>Array Capacity</span>
             <span>${i}%</span>
           </div>
@@ -933,7 +978,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
               ${K(v,18)}
             </div>
             <div style="display: flex; flex-direction: column; min-width: 0;">
-              <span style="font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-s, 12px);">
+              <span style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px);">
                 ${_}
               </span>
               ${T?R`
@@ -1007,7 +1052,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                             </span>
                           `}
 
-                      <span style="font-weight: var(--ha-font-weight-bold, 600); min-width: 0; flex: 1 1 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                      <span style="font-weight: var(--ha-font-weight-bold, 700); min-width: 0; flex: 1 1 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                         ${e.name}
                       </span>
                     </div>
@@ -1091,13 +1136,12 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                       <span data-block style="display: flex; flex-direction: column; min-width: 0;">
                         <span data-block style="display: flex; align-items: center; gap: var(--ha-space-2, 8px);">
                           <span
-                            style="font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-s, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                            style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
                           >
                             ${e.name}
                           </span>
                           <span
-                            class="badge ${e.isProtected?`badge-online`:`badge-warning`}"
-                            style="font-size: var(--ha-font-size-s, 12px); padding: 1px var(--ha-space-2, 8px);"
+                            class="badge badge-compact ${e.isProtected?`badge-online`:`badge-warning`}"
                             title="${e.isProtected?`Data protected on parity array`:`Data on pool / unprotected storage`}"
                           >
                             ${e.isProtected?`Protected`:`Unprotected`}
@@ -1118,7 +1162,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                           ></span>
                         </span>
                         <span
-                          style="font-size: var(--ha-font-size-s, 12px); font-family: var(--ha-font-family-code, monospace); font-weight: var(--ha-font-weight-bold, 600); color: var(--unraid-text); min-width: 32px; text-align: end;"
+                          style="font-size: var(--ha-font-size-s, 12px); font-family: var(--ha-font-family-code, monospace); font-weight: var(--ha-font-weight-bold, 700); color: var(--unraid-text); min-width: 32px; text-align: end;"
                         >
                           ${e.usagePct}%
                         </span>
@@ -1157,7 +1201,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                           ${K(rt,13)}
                           <span class="ltr-value">${e.name}</span>
                         </span>
-                        <span class="ltr-value" style="font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-m, 14px);">
+                        <span class="ltr-value" style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-m, 14px);">
                           ${r}
                         </span>
                       </span>
@@ -1166,7 +1210,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                         ${s?R`
                               <span
                                 class="badge ltr-value"
-                                style="color: var(--unraid-info); background: color-mix(in srgb, var(--unraid-info) 12%, transparent); font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-s, 12px);"
+                                style="color: var(--unraid-info); background: color-mix(in srgb, var(--unraid-info) 12%, transparent); font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px);"
                               >
                                 ${s}
                               </span>
@@ -1343,8 +1387,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                         ${e.hasUpdate?R`<span style="color: var(--unraid-warning);">${K(G,14)}</span>`:B}
                         ${e.restartEntityId?R`
                               <button
-                                class="btn-icon"
-                                style="padding: 2px;"
+                                class="btn-icon btn-compact"
                                 title="Restart ${e.name}" aria-label=${`Restart ${e.name}`} ?disabled=${this._busy}
                                 @click=${t=>{t.stopPropagation(),this.requestRestart(e.restartEntityId,e.name)}}
                               >
@@ -1352,8 +1395,8 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                               </button>
                             `:B}
                         <button
-                          class="btn-icon"
-                          style="padding: 2px; color: ${e.isRunning?`var(--unraid-online)`:`var(--unraid-subtext)`};"
+                          class="btn-icon btn-compact"
+                          style="color: ${e.isRunning?`var(--unraid-online)`:`var(--unraid-subtext)`};"
                           title="${e.isRunning?`Stop`:`Start`} ${e.name}"
                           aria-label=${`${e.isRunning?`Stop`:`Start`} ${e.name}`} ?disabled=${this._busy}
                           @click=${t=>{t.stopPropagation(),this.handleToggle(e.switchEntityId,e.isRunning,e.name)}}
@@ -1370,7 +1413,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                     <div class="list-row">
                       <div class="row-left">
                         <span class="status-dot ${e.isRunning?`online`:`offline`}"></span>
-                        <span style="font-weight: var(--ha-font-weight-bold, 600); min-width: 0; flex: 1 1 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                        <span style="font-weight: var(--ha-font-weight-bold, 700); min-width: 0; flex: 1 1 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                           ${e.name}
                         </span>
                         ${e.cpuPct===void 0?B:R`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${e.cpuPct}% CPU</span>`}
@@ -1382,8 +1425,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                             `:B}
                         ${e.restartEntityId?R`
                               <button
-                                class="btn"
-                                style="padding: 3px var(--ha-space-2, 8px);"
+                                class="btn btn-compact"
                                 aria-label=${`Restart ${e.name}`} ?disabled=${this._busy}
                                 @click=${()=>this.requestRestart(e.restartEntityId,e.name)}
                               >
@@ -1392,8 +1434,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                               </button>
                             `:B}
                         <button
-                          class="btn ${e.isRunning?`btn`:`btn-primary`}"
-                          style="padding: 3px var(--ha-space-2, 8px);"
+                          class="btn btn-compact ${e.isRunning?``:`btn-primary`}"
                           aria-label=${`${e.isRunning?`Stop`:`Start`} ${e.name}`} ?disabled=${this._busy}
                           @click=${()=>this.handleToggle(e.switchEntityId,e.isRunning,e.name)}
                         >
@@ -1520,8 +1561,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                     <div class="row-right">
                       ${e.rebootEntityId?R`
                             <button
-                              class="btn"
-                              style="padding: 3px var(--ha-space-2, 8px);"
+                              class="btn btn-compact"
                               title="Reboot VM"
                               @click=${()=>this.pressButton(e.rebootEntityId)}
                             >
@@ -1530,8 +1570,7 @@ var e=globalThis,t=e.ShadowRoot&&(e.ShadyCSS===void 0||e.ShadyCSS.nativeShadow)&
                             </button>
                           `:B}
                       <button
-                        class="btn ${e.isRunning?`btn`:`btn-primary`}"
-                        style="padding: 3px var(--ha-space-2, 8px);"
+                        class="btn btn-compact ${e.isRunning?``:`btn-primary`}"
                         @click=${()=>this.handleToggle(e.switchEntityId,e.isRunning,e.name)}
                       >
                         ${K(mt,13)}

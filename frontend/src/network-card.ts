@@ -125,7 +125,7 @@ export class UnraidNetworkCard extends BaseUnraidCard {
                           ${iconTemplate(mdiEthernet, 13)}
                           <span class="ltr-value">${iface.name}</span>
                         </span>
-                        <span class="ltr-value" style="font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-m, 14px);">
+                        <span class="ltr-value" style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-m, 14px);">
                           ${ipStr}
                         </span>
                       </span>
@@ -135,7 +135,7 @@ export class UnraidNetworkCard extends BaseUnraidCard {
                           ? html`
                               <span
                                 class="badge ltr-value"
-                                style="color: var(--unraid-info); background: color-mix(in srgb, var(--unraid-info) 12%, transparent); font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-s, 12px);"
+                                style="color: var(--unraid-info); background: color-mix(in srgb, var(--unraid-info) 12%, transparent); font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px);"
                               >
                                 ${speedText}
                               </span>
