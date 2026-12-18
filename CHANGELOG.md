@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show each Docker container's Unraid icon as the `entity_picture` of its container switch, autostart switch and container update entity, in both default and per-container device modes, on Management Agent v2026.12.03 or later. Local icons are served through a new Home Assistant icon proxy (`/api/unraid_management_agent/icon/...`) so browsers never need the agent's API token and icons load over remote access; containers with only an external `http(s)` icon URL use that URL. Older agents and icon-less containers keep their MDI icons, and update entities keep the brand icon (#341).
 - Show Docker container and VM resource icons (`entity_picture`) in the Docker card (24px in grid tiles, 28px in list rows) and VM card (28px), beside the existing status dot. Only `http(s)` URLs and the integration's own `/api/unraid_management_agent/icon/...` proxy path are rendered; icons that fail to load fall back to the status dot and are retried after 5 minutes (#343).
 - Vendored client: optional `icon_url`, `has_local_icon` and `icon_hash` on `ContainerInfo` and `UnraidClient.get_docker_icon()` (raster-only, 2 MiB cap, ETag revalidation) (#341).
+- Show each VM's Unraid icon (its custom icon or the OS default) as the `entity_picture` of its VM switch, in both default and per-VM device modes, on Management Agent v2026.12.03 or later. Local VM icons are served through the same icon proxy, addressed by the VM's libvirt UUID so the picture survives renames; VMs with only an external `http(s)` icon URL use that URL. Older agents keep the MDI icon, and VM action buttons and sensors keep their semantic icons (#342).
+- Vendored client: optional `icon_url`, `has_local_icon` and `icon_hash` on `VMInfo` and `UnraidClient.get_vm_icon()` (raster-only, 2 MiB cap, ETag revalidation) (#342).
 
 ### Changed
 
@@ -23,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The icon proxy authenticates with an opaque per-config-entry token (constant-time check, rotated on every reload and restart), serves only PNG, JPEG, WebP, GIF and ICO icons up to 2 MiB (never SVG) with `X-Content-Type-Options: nosniff`, and keeps the tokenised picture URLs out of recorder history (#341).
-- Redact `icon_url` from diagnostics; it was included unredacted for agents that publish it (#341).
+- Redact `icon_url` from diagnostics; it was included unredacted for agents that publish it (#341). VM `icon_url` values are covered by the same redaction (#342).
 
 ## [2026.12.1] — 2026-12-13
 

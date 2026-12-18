@@ -51,6 +51,7 @@ ICON_CACHE_MAX_BYTES: Final = 16 * 1024 * 1024
 _MAX_RESOURCE_ID_LENGTH: Final = 255
 _MAX_ICON_URL_LENGTH: Final = 2048
 _ICON_HASH_PATTERN: Final = re.compile(r"[0-9a-f]{1,64}")
+_VM_ID_PATTERN: Final = re.compile(r"[0-9a-f]{32}")
 _IMMUTABLE: Final = "private, max-age=31536000, immutable"
 _REVALIDATE: Final = "private, no-cache"
 _NO_STORE: Final = {hdrs.CACHE_CONTROL: "no-store"}
@@ -86,9 +87,38 @@ async def _fetch_docker_icon(
     return await client.get_docker_icon(name, etag=etag)
 
 
+def vm_icon_ref(vm: Any) -> str | None:
+    """
+    Return the one reference a VM's icon is proxied and fetched under.
+
+    The libvirt UUID (32 lowercase hex, as the agent publishes it) survives
+    renames, so it is preferred; VMs without one fall back to their name.
+    """
+    vm_id = getattr(vm, "id", None)
+    if isinstance(vm_id, str) and _VM_ID_PATTERN.fullmatch(vm_id):
+        return vm_id
+    name = getattr(vm, "name", None)
+    return name if isinstance(name, str) and name else None
+
+
+def _find_vm(data: UnraidData, ref: str) -> Any | None:
+    """Find a VM by its canonical icon reference only."""
+    for vm in data.vms or []:
+        if vm_icon_ref(vm) == ref:
+            return vm
+    return None
+
+
+async def _fetch_vm_icon(
+    client: UnraidClient, ref: str, etag: str | None
+) -> ResourceIcon | None:
+    return await client.get_vm_icon(ref, etag=etag)
+
+
 # Kinds the proxy serves; a kind is added by registering its source here
 ICON_SOURCES: dict[str, UnraidIconSource] = {
     "docker": UnraidIconSource(find=_find_container, fetch=_fetch_docker_icon),
+    "vm": UnraidIconSource(find=_find_vm, fetch=_fetch_vm_icon),
 }
 
 
@@ -130,18 +160,22 @@ def valid_external_icon_url(value: Any) -> str | None:
 
 
 def resolve_resource_icon_url(
-    entry: UnraidConfigEntry, kind: str, resource_id: str, resource: Any | None
+    entry: UnraidConfigEntry,
+    kind: str,
+    resource_id: str | None,
+    resource: Any | None,
 ) -> str | None:
     """
     Return the picture URL for a resource, local icon first.
 
     The local icon goes through the proxy with the entry's token and, when
     known, its hash as a cache-busting ``v`` parameter. Without a local icon
-    a valid external ``icon_url`` is used; otherwise None.
+    (or a ``resource_id`` to proxy it under) a valid external ``icon_url`` is
+    used; otherwise None.
     """
     if resource is None:
         return None
-    if _has_local_icon(resource):
+    if resource_id and _has_local_icon(resource):
         path = ICON_PROXY_URL.format(
             entry_id=entry.entry_id,
             kind=kind,

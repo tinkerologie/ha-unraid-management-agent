@@ -1032,6 +1032,25 @@ class UnraidClient:
         data = await self._request("GET", f"/vm/{vm_id}")
         return VMInfo.model_validate(data)
 
+    async def get_vm_icon(
+        self, vm_ref: str, *, etag: str | None = None
+    ) -> ResourceIcon | None:
+        """
+        Get a VM's local icon (agents from v2026.12.03).
+
+        Args:
+            vm_ref: VM ID (libvirt UUID, stable across renames) or name
+            etag: Unquoted ETag (``icon_hash``) of a copy already held
+
+        Returns:
+            The raster icon, or None when ``etag`` is still current
+
+        Raises:
+            UnraidNotFoundError: If the VM has no local icon
+
+        """
+        return await self._request_icon(f"/vm/{quote(vm_ref, safe='')}/icon", etag)
+
     async def start_vm(self, vm_id: str) -> ActionResponse:
         """
         Start a VM.

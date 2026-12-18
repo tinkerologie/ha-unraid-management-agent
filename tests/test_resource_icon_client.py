@@ -17,6 +17,7 @@ from custom_components.unraid_management_agent.api import (
     UnraidConnectionError,
     UnraidNotFoundError,
     UnraidTimeoutError,
+    VMInfo,
 )
 from custom_components.unraid_management_agent.api.icons import validate_resource_icon
 
@@ -206,3 +207,96 @@ def test_validate_resource_icon_rejects(
     """Non-image RIFF, empty bodies and undeclared types are refused."""
     with pytest.raises(UnraidAPIError):
         validate_resource_icon(content_type, content)
+
+
+VM_ID = "0123456789abcdef0123456789abcdef"
+
+
+def test_vm_model_defaults_icon_fields_for_older_agents() -> None:
+    """Older agents omit the icon keys on VMs; the model still parses."""
+    vm = VMInfo.model_validate({"id": VM_ID, "name": "Windows 11"})
+    assert vm.icon_url is None
+    assert vm.has_local_icon is False
+    assert vm.icon_hash is None
+
+
+def test_vm_model_reads_icon_fields() -> None:
+    """Newer agents publish icon metadata on each VM."""
+    vm = VMInfo.model_validate(
+        {
+            "id": VM_ID,
+            "name": "Windows 11",
+            "icon_url": "https://example.com/win.png",
+            "has_local_icon": True,
+            "icon_hash": "0123456789abcdef",
+        }
+    )
+    assert vm.icon_url == "https://example.com/win.png"
+    assert vm.has_local_icon is True
+    assert vm.icon_hash == "0123456789abcdef"
+
+
+def test_vm_model_treats_null_has_local_icon_as_false() -> None:
+    """An explicit null cannot fail validation of the whole VM list."""
+    vm = VMInfo.model_validate({"name": "Windows 11", "has_local_icon": None})
+    assert vm.has_local_icon is False
+
+
+async def test_get_vm_icon_returns_raster_bytes(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A VM's local icon is fetched by VM ID with its ETag."""
+    aioclient_mock.get(
+        f"{BASE}/vm/{VM_ID}/icon",
+        content=PNG,
+        headers={"Content-Type": "image/png", "ETag": '"0123456789abcdef"'},
+    )
+
+    icon = await _client(hass).get_vm_icon(VM_ID)
+
+    assert icon is not None
+    assert icon.content == PNG
+    assert icon.etag == "0123456789abcdef"
+    assert aioclient_mock.mock_calls[0][3]["Authorization"] == "Bearer secret"
+
+
+async def test_get_vm_icon_quotes_names_and_revalidates(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """VM names are path-encoded; a matching ETag returns None."""
+    aioclient_mock.get(f"{BASE}/vm/Windows%2011%2F..%3F/icon", status=304)
+
+    icon = await _client(hass).get_vm_icon("Windows 11/..?", etag="0123456789abcdef")
+
+    assert icon is None
+    assert aioclient_mock.mock_calls[0][3]["If-None-Match"] == '"0123456789abcdef"'
+
+
+@pytest.mark.parametrize(
+    ("content_type", "content", "error"),
+    [
+        ("image/svg+xml", SVG, UnraidAPIError),
+        ("image/png", SVG, UnraidAPIError),
+        (None, None, UnraidNotFoundError),
+    ],
+    ids=["svg", "svg-labelled-png", "not-found"],
+)
+async def test_get_vm_icon_rejects_unsafe_or_missing(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    content_type: str | None,
+    content: bytes | None,
+    error: type[Exception],
+) -> None:
+    """SVG and missing VM icons never come back as icons."""
+    if content is None:
+        aioclient_mock.get(f"{BASE}/vm/{VM_ID}/icon", status=404, json={})
+    else:
+        aioclient_mock.get(
+            f"{BASE}/vm/{VM_ID}/icon",
+            content=content,
+            headers={"Content-Type": content_type},
+        )
+
+    with pytest.raises(error):
+        await _client(hass).get_vm_icon(VM_ID)
