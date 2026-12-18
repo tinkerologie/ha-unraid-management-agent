@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
 from http import HTTPStatus
@@ -9,6 +10,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiohttp.test_utils import make_mocked_request
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import ATTR_ENTITY_PICTURE
 from homeassistant.core import HomeAssistant
@@ -38,6 +40,9 @@ from custom_components.unraid_management_agent.const import (
 )
 from custom_components.unraid_management_agent.diagnostics import (
     async_get_config_entry_diagnostics,
+)
+from custom_components.unraid_management_agent.resource_icon import (
+    UnraidResourceIconView,
 )
 from custom_components.unraid_management_agent.switch import (
     _make_unique_key,
@@ -599,6 +604,97 @@ async def test_icon_proxy_ignores_malformed_upstream_etag(
     assert response.status == HTTPStatus.OK
     assert response.headers["ETag"] == f'"{PLEX_HASH}"'
     assert "X-Evil" not in response.headers
+
+
+def _blocking_fetch(client: MagicMock) -> asyncio.Event:
+    """Make the Docker icon fetch wait until the returned event is set."""
+    release = asyncio.Event()
+    icon = ResourceIcon(content=PNG, content_type="image/png", etag=PLEX_HASH)
+
+    async def fetch(*_args: Any, **_kwargs: Any) -> ResourceIcon:
+        await release.wait()
+        return icon
+
+    client.get_docker_icon = AsyncMock(side_effect=fetch)
+    return release
+
+
+async def test_icon_proxy_coalesces_concurrent_cold_requests(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """Concurrent requests for an uncached icon share one agent fetch."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    release = _blocking_fetch(mock_async_unraid_client)
+    client = await hass_client_no_auth()
+    params = {"token": _token(entry), "v": PLEX_HASH}
+
+    requests = [
+        asyncio.ensure_future(client.get(f"{ICON_PATH}/plex", params=params))
+        for _ in range(5)
+    ]
+    await asyncio.sleep(0.05)
+    release.set()
+    responses = await asyncio.gather(*requests)
+
+    for response in responses:
+        assert response.status == HTTPStatus.OK
+        assert await response.read() == PNG
+    assert mock_async_unraid_client.get_docker_icon.await_count == 1
+
+
+async def test_icon_proxy_shared_fetch_survives_cancelled_request(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """A request that goes away does not cancel the fetch others wait on."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    release = _blocking_fetch(mock_async_unraid_client)
+    view = UnraidResourceIconView(hass)
+
+    def request() -> Any:
+        return make_mocked_request(
+            "GET", f"{ICON_PATH}/plex?token={_token(entry)}&v={PLEX_HASH}"
+        )
+
+    first = asyncio.ensure_future(view.get(request(), ENTRY_ID, "docker", "plex"))
+    second = asyncio.ensure_future(view.get(request(), ENTRY_ID, "docker", "plex"))
+    await asyncio.sleep(0)
+    first.cancel()
+    await asyncio.sleep(0)
+    release.set()
+
+    response = await second
+    assert first.cancelled()
+    assert response.status == HTTPStatus.OK
+    assert response.body == PNG
+    assert mock_async_unraid_client.get_docker_icon.await_count == 1
+
+
+async def test_icon_proxy_unload_cancels_in_flight_fetch(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """Unloading the entry cancels its icon fetches; waiters get a 502."""
+    entry = await _setup(hass, mock_async_unraid_client)
+    _blocking_fetch(mock_async_unraid_client)
+    view = UnraidResourceIconView(hass)
+    pending = asyncio.ensure_future(
+        view.get(
+            make_mocked_request(
+                "GET", f"{ICON_PATH}/plex?token={_token(entry)}&v={PLEX_HASH}"
+            ),
+            ENTRY_ID,
+            "docker",
+            "plex",
+        )
+    )
+    await asyncio.sleep(0)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    response = await asyncio.wait_for(pending, timeout=5)
+    assert response.status == HTTPStatus.BAD_GATEWAY
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 async def test_icon_cache_is_bounded(
