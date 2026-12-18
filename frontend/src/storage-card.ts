@@ -377,7 +377,7 @@ export class UnraidStorageCard extends BaseUnraidCard {
         lastCheckDate!.attributes?.result && lastCheckDate!.attributes.result !== "Completed"
           ? ` (${lastCheckDate!.attributes.result})`
           : "";
-      historyText = `Last check: ${formatFriendlyDateTime(lastCheckDate!.state)}${resultSuffix}`;
+      historyText = `Last check: ${formatFriendlyDateTime(lastCheckDate!.state, this.hass?.locale, this.hass?.config?.time_zone)}${resultSuffix}`;
     } else if (validity === "valid") {
       historyText = "Parity healthy";
     }
@@ -394,7 +394,7 @@ export class UnraidStorageCard extends BaseUnraidCard {
           badge
         )}
         <div style="display: flex; flex-direction: column; gap: var(--ha-space-1, 4px);">
-          <div style="display: flex; justify-content: space-between; font-size: var(--ha-font-size-s, 12px); font-weight: var(--ha-font-weight-bold, 600);">
+          <div style="display: flex; justify-content: space-between; font-size: var(--ha-font-size-s, 12px); font-weight: var(--ha-font-weight-bold, 700);">
             <span>Array Capacity</span>
             <span>${arrayPct}%</span>
           </div>
@@ -408,7 +408,7 @@ export class UnraidStorageCard extends BaseUnraidCard {
               ${iconTemplate(rowIcon, 18)}
             </div>
             <div style="display: flex; flex-direction: column; min-width: 0;">
-              <span style="font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-s, 12px);">
+              <span style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px);">
                 ${parityTitle}
               </span>
               ${showHistoryLine
@@ -512,7 +512,7 @@ export class UnraidStorageCard extends BaseUnraidCard {
                             </span>
                           `}
 
-                      <span style="font-weight: var(--ha-font-weight-bold, 600); min-width: 0; flex: 1 1 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                      <span style="font-weight: var(--ha-font-weight-bold, 700); min-width: 0; flex: 1 1 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                         ${disk.name}
                       </span>
                     </div>

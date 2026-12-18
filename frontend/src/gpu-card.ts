@@ -3,7 +3,7 @@ import {
   GPU_CARD_TAG,
   GPU_EDITOR_TAG,
 } from "./config";
-import { BaseUnraidCard } from "./dashboard-cards-base";
+import { BaseUnraidCard, formatNumber } from "./dashboard-cards-base";
 import { UnraidGpuCardEditor } from "./dashboard-cards-editor";
 import {
   iconTemplate,
@@ -154,7 +154,7 @@ export class UnraidGpuCard extends BaseUnraidCard {
         item.power = !isNaN(numVal) ? Math.round(numVal) : undefined;
         item.powerEntityId = entityId;
       } else if (metric === "energy") {
-        item.energy = !isNaN(numVal) ? Number(numVal.toFixed(2)) : undefined;
+        item.energy = !isNaN(numVal) ? numVal : undefined;
         item.energyEntityId = entityId;
       } else if (metric === "memory_utilization" || metric === "vram_usage") {
         item.memUtilPct = !isNaN(numVal) ? Math.round(numVal) : undefined;
@@ -261,7 +261,7 @@ export class UnraidGpuCard extends BaseUnraidCard {
                                   <span class="ring-content ltr-value">${gpu.power}W</span>
                                 </span>
                                 <span class="ring-label">Power Draw</span>
-                                ${gpu.energy !== undefined ? html`<span class="ring-subtext">${gpu.energy} kWh</span>` : nothing}
+                                ${gpu.energy !== undefined ? html`<span class="ring-subtext">${formatNumber(gpu.energy, this.hass?.locale, { maximumFractionDigits: 2 })} kWh</span>` : nothing}
                               </button>
                             `
                           : nothing}

@@ -123,8 +123,7 @@ export class UnraidVmCard extends BaseUnraidCard {
                       ${v.rebootEntityId
                         ? html`
                             <button
-                              class="btn"
-                              style="padding: 3px var(--ha-space-2, 8px);"
+                              class="btn btn-compact"
                               title="Reboot VM"
                               @click=${() => this.pressButton(v.rebootEntityId!)}
                             >
@@ -134,8 +133,7 @@ export class UnraidVmCard extends BaseUnraidCard {
                           `
                         : nothing}
                       <button
-                        class="btn ${v.isRunning ? "btn" : "btn-primary"}"
-                        style="padding: 3px var(--ha-space-2, 8px);"
+                        class="btn btn-compact ${v.isRunning ? "" : "btn-primary"}"
                         @click=${() => this.handleToggle(v.switchEntityId, v.isRunning, v.name)}
                       >
                         ${iconTemplate(mdiPower, 13)}
