@@ -15,12 +15,14 @@ import {
   mdiViewList,
 } from "./icons";
 import { registerDashboardCard } from "./register-dashboard-card";
+import { resourceIconTemplate } from "./resource-icon";
 
 interface ContainerItem {
   id: string;
   name: string;
   isRunning: boolean;
   switchEntityId: string;
+  picture?: unknown;
   restartEntityId?: string;
   autostartEntityId?: string;
   cpuPct?: number;
@@ -214,6 +216,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
         name: cleanName,
         isRunning,
         switchEntityId: sw.entity_id,
+        picture: sw.attributes.entity_picture,
         restartEntityId: restart?.entity_id,
         autostartEntityId: autostart?.entity_id,
         cpuPct:
@@ -347,6 +350,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                     >
                       <div style="display: flex; align-items: center; gap: var(--ha-space-2, 8px); min-width: 0;">
                         <span class="status-dot ${c.isRunning ? "online" : "offline"}"></span>
+                        ${resourceIconTemplate(this, c.picture, "grid")}
                         <button class="tile-name btn" title=${c.name} aria-label=${`Show details for ${c.name}`}
                           @click=${() => this.openMoreInfo(c.switchEntityId)}>${c.name}</button>
                       </div>
@@ -393,6 +397,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                     <div class="list-row">
                       <div class="row-left">
                         <span class="status-dot ${c.isRunning ? "online" : "offline"}"></span>
+                        ${resourceIconTemplate(this, c.picture, "row")}
                         <span style="font-weight: var(--ha-font-weight-bold, 700); min-width: 0; flex: 1 1 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                           ${c.name}
                         </span>
