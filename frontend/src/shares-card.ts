@@ -189,13 +189,12 @@ export class UnraidSharesCard extends BaseUnraidCard {
                       <span data-block style="display: flex; flex-direction: column; min-width: 0;">
                         <span data-block style="display: flex; align-items: center; gap: var(--ha-space-2, 8px);">
                           <span
-                            style="font-weight: var(--ha-font-weight-bold, 600); font-size: var(--ha-font-size-s, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                            style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
                           >
                             ${share.name}
                           </span>
                           <span
-                            class="badge ${share.isProtected ? "badge-online" : "badge-warning"}"
-                            style="font-size: var(--ha-font-size-s, 12px); padding: 1px var(--ha-space-2, 8px);"
+                            class="badge badge-compact ${share.isProtected ? "badge-online" : "badge-warning"}"
                             title="${share.isProtected ? "Data protected on parity array" : "Data on pool / unprotected storage"}"
                           >
                             ${share.isProtected ? "Protected" : "Unprotected"}
@@ -220,7 +219,7 @@ export class UnraidSharesCard extends BaseUnraidCard {
                           ></span>
                         </span>
                         <span
-                          style="font-size: var(--ha-font-size-s, 12px); font-family: var(--ha-font-family-code, monospace); font-weight: var(--ha-font-weight-bold, 600); color: var(--unraid-text); min-width: 32px; text-align: end;"
+                          style="font-size: var(--ha-font-size-s, 12px); font-family: var(--ha-font-family-code, monospace); font-weight: var(--ha-font-weight-bold, 700); color: var(--unraid-text); min-width: 32px; text-align: end;"
                         >
                           ${share.usagePct}%
                         </span>
