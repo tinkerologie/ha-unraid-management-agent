@@ -63,6 +63,7 @@ from .entity import (
 from .frontend import async_register_frontend
 from .nic import async_remove_nic_devices
 from .presence import Presence, device_presence
+from .resource_icon import async_register_icon_view
 from .service_target import is_read_only, resolve_service_target
 from .vm_guest import VM_GUEST_KEY_PREFIX
 
@@ -608,6 +609,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_register_frontend(hass)
     # Register services once at integration level (not per entry)
     await async_setup_services(hass)
+    # Resource icon proxy (ADR 0006); entries authorize it with their tokens
+    async_register_icon_view(hass)
     return True
 
 
@@ -805,6 +808,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: UnraidConfigEntry) -> b
         await entry.runtime_data.coordinator.async_stop_websocket()
         # Close the client session
         await entry.runtime_data.client.close()
+        entry.runtime_data.icon_cache.clear()
 
     return unload_ok
 

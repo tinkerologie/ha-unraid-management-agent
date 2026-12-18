@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -48,6 +48,7 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .entity import UnraidBaseEntity
+from .resource_icon import UnraidIconCache, new_icon_token
 from .telemetry import EventOutcome, UnraidTelemetryReconciler
 from .telemetry import UnraidData as UnraidData  # noqa: PLC0414 - compatibility export
 from .telemetry.reconciler import AgentUnavailableError
@@ -98,6 +99,9 @@ class UnraidRuntimeData:
     client: UnraidClient
     # Platforms forwarded at setup (fewer in read-only mode); unload uses the same list
     platforms: list[Platform]
+    # Opaque token for this entry's icon proxy URLs; new on every setup (ADR 0006)
+    icon_token: str = field(default_factory=new_icon_token)
+    icon_cache: UnraidIconCache = field(default_factory=UnraidIconCache)
 
 
 type UnraidConfigEntry = ConfigEntry[UnraidRuntimeData]
