@@ -25,6 +25,8 @@ _RASTER_SIGNATURES: Final[dict[str, tuple[bytes, ...]]] = {
     "image/jpeg": (b"\xff\xd8\xff",),
     "image/gif": (b"GIF87a", b"GIF89a"),
     "image/webp": (b"RIFF",),
+    # The agent sniffs types with Go http.DetectContentType, which names ICO
+    # only image/x-icon (never image/vnd.microsoft.icon)
     "image/x-icon": (b"\x00\x00\x01\x00",),
 }
 RESOURCE_ICON_CONTENT_TYPES: Final = frozenset(_RASTER_SIGNATURES)
