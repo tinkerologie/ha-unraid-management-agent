@@ -1,6 +1,6 @@
 # Proxy local resource icons with an opaque entry token
 
-Decision recorded 2026-12-18 (#338, #341).
+Decision recorded 2026-12-18 (#338, #341, #342).
 
 The Management Agent (from v2026.12.03, its own ADR 0006) publishes `has_local_icon`, `icon_hash` and
 `icon_url` for containers and VMs, and serves local raster icons from `/{docker,vm}/{id}/icon` behind its
@@ -22,7 +22,10 @@ registered in `async_setup`.
 - **Scope of the proxy:** only resources present in coordinator data with `has_local_icon` reach the
   agent; anything else is a `404` without a request. Resource kinds plug in through a kind-to-source map
   (lookup in coordinator data plus agent fetch); `docker` looks containers up by name, the identity
-  container entities already use.
+  container entities already use. `vm` uses one canonical reference per VM: its libvirt UUID when it is
+  the 32 lowercase hex the agent publishes (stable across renames, like the VM switch identity),
+  otherwise its name. Only that exact reference matches, so a VM has a single URL and cache entry, and a
+  name, an upper-case ID or any other spelling is a `404`.
 - **Content:** the client and the view both require a raster type (`image/png`, `image/jpeg`,
   `image/webp`, `image/gif`, `image/x-icon`) whose leading bytes match it, at most 2 MiB, read in chunks
   so a larger body is never buffered. SVG is never served on Home Assistant's origin. Responses carry
@@ -34,8 +37,9 @@ registered in `async_setup`.
   forwarded, so a current browser copy costs the agent a `304`. Responses whose `v` equals the current
   hash and the served ETag are `private, max-age=31536000, immutable`; others are `private, no-cache` with
   an ETag. The cache is cleared on unload and discarded with the runtime data on reload.
-- **Entities:** container switches, autostart switches and container update entities expose the picture;
-  action buttons and telemetry sensors keep their semantic MDI icons. Update entities fall back to Home
+- **Entities:** container switches, autostart switches, container update entities and VM switches
+  expose the picture, in both default and per-resource device modes; container and VM action buttons
+  and telemetry sensors keep their semantic MDI icons. Update entities fall back to Home
   Assistant's default brand icon rather than none, so containers without an icon look as before.
   `entity_picture` is listed in `_unrecorded_attributes` so tokens are not written to recorder history.
 

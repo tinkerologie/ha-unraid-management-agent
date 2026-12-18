@@ -31,7 +31,7 @@ from .entity import (
     find_vm,
     vm_devices_enabled,
 )
-from .resource_icon import resolve_resource_icon_url
+from .resource_icon import resolve_resource_icon_url, vm_icon_ref
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -317,6 +317,8 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
 
     _attr_icon = "mdi:desktop-tower"
     _attr_assumed_state = False
+    # Tokenised picture URLs change on every setup; keep them out of history
+    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
 
     def __init__(
         self,
@@ -365,6 +367,14 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
             self.coordinator,
             getattr(self, "_vm_identifier", None),
             getattr(self, "_vm_name", None),
+        )
+
+    @property
+    def entity_picture(self) -> str | None:
+        """Return the VM's resource icon, if it has one."""
+        vm = self._find_vm()
+        return resolve_resource_icon_url(
+            self.coordinator.config_entry, "vm", vm_icon_ref(vm), vm
         )
 
     @property

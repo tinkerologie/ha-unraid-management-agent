@@ -1178,6 +1178,15 @@ class VMInfo(BaseModel):
     autostart: bool | None = Field(None, description="VM autostart enabled")
     persistent: bool | None = Field(None, description="VM is persistent")
 
+    # Resource icon (agents from v2026.12.03; omitted by older agents)
+    icon_url: str | None = Field(None, description="External icon URL (http/https)")
+    has_local_icon: CoercedFlag = Field(
+        False, description="Whether /vm/{id}/icon serves a local raster icon"
+    )
+    icon_hash: str | None = Field(
+        None, description="Short SHA-256 of the local icon, equal to its ETag"
+    )
+
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")

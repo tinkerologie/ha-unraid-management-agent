@@ -12,6 +12,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import ATTR_ENTITY_PICTURE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
@@ -23,6 +24,7 @@ from custom_components.unraid_management_agent.api import (
     UnraidAPIError,
     UnraidConnectionError,
     UnraidNotFoundError,
+    VMInfo,
 )
 from custom_components.unraid_management_agent.api.models import (
     ContainerUpdateInfo,
@@ -31,12 +33,16 @@ from custom_components.unraid_management_agent.api.models import (
 from custom_components.unraid_management_agent.const import (
     CONF_ENABLE_CONTAINER_DEVICES,
     CONF_ENABLE_CONTAINER_UPDATES,
+    CONF_ENABLE_VM_DEVICES,
     DOMAIN,
 )
 from custom_components.unraid_management_agent.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.unraid_management_agent.switch import _make_unique_key
+from custom_components.unraid_management_agent.switch import (
+    _make_unique_key,
+    _make_vm_unique_key,
+)
 from custom_components.unraid_management_agent.update import container_update_key
 
 from .const import MOCK_CONFIG, MOCK_OPTIONS
@@ -46,6 +52,9 @@ PLEX_HASH = "0123456789abcdef"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 ICON_PATH = f"/api/unraid_management_agent/icon/{ENTRY_ID}/docker"
+VM_ICON_PATH = f"/api/unraid_management_agent/icon/{ENTRY_ID}/vm"
+WIN_ID = "0123456789abcdef0123456789abcdef"
+WIN_HASH = "89abcdef01234567"
 
 pytestmark = pytest.mark.usefixtures(
     "mock_unraid_client_class", "mock_unraid_websocket_client_class"
@@ -82,14 +91,20 @@ async def _setup(
     hass: HomeAssistant,
     client: MagicMock,
     containers: list[Any] | None = None,
+    vms: list[Any] | None = None,
     **options: Any,
 ) -> MockConfigEntry:
     assert await async_setup_component(hass, "http", {})
     client.list_containers.return_value = (
         _containers() if containers is None else containers
     )
+    if vms is not None:
+        client.list_vms.return_value = vms
     client.get_docker_icon = AsyncMock(
         return_value=ResourceIcon(content=PNG, content_type="image/png", etag=PLEX_HASH)
+    )
+    client.get_vm_icon = AsyncMock(
+        return_value=ResourceIcon(content=PNG, content_type="image/png", etag=WIN_HASH)
     )
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -613,3 +628,300 @@ async def test_diagnostics_redact_icon_url_and_token(
     )
     assert plex["icon_url"] == "**REDACTED**"
     assert plex["icon_hash"] == PLEX_HASH
+
+
+# Virtual machines -------------------------------------------------------------
+
+
+def _vm(vm_id: str | None, name: str, **icon: Any) -> VMInfo:
+    return VMInfo.model_validate(
+        {"id": vm_id, "name": name, "state": "running", **icon}
+    )
+
+
+def _vm_id(index: int) -> str:
+    return f"{index:032x}"
+
+
+def _vms() -> list[VMInfo]:
+    return [
+        # Local icon preferred over its external URL
+        _vm(
+            WIN_ID,
+            "Windows 11",
+            has_local_icon=True,
+            icon_hash=WIN_HASH,
+            icon_url="https://example.com/win.png",
+        ),
+        _vm(_vm_id(2), "Ubuntu Server", has_local_icon=True),
+        _vm(_vm_id(3), "External", icon_url="https://example.com/vm.png"),
+        _vm(_vm_id(4), "Unsafe", icon_url="javascript:alert(1)"),
+        # Older agents omit every icon field
+        _vm(_vm_id(5), "Legacy"),
+        # No libvirt UUID: the name is the only reference the agent accepts
+        _vm(None, "No ID VM", has_local_icon=True),
+    ]
+
+
+def _vm_switch_key(vm_id: str | None, name: str) -> str:
+    return f"vm_{_make_vm_unique_key(vm_id or name, name)}"
+
+
+@pytest.mark.parametrize("vm_devices", [False, True])
+async def test_vm_switch_shows_resource_icon(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock, vm_devices: bool
+) -> None:
+    """VM switches use the proxied local icon, keyed by the stable VM ID."""
+    entry = await _setup(
+        hass,
+        mock_async_unraid_client,
+        vms=_vms(),
+        **{CONF_ENABLE_VM_DEVICES: vm_devices},
+    )
+    token = _token(entry)
+
+    assert _picture(hass, "switch", _vm_switch_key(WIN_ID, "Windows 11")) == (
+        f"{VM_ICON_PATH}/{WIN_ID}?token={token}&v={WIN_HASH}"
+    )
+    assert _picture(hass, "switch", _vm_switch_key(_vm_id(2), "Ubuntu Server")) == (
+        f"{VM_ICON_PATH}/{_vm_id(2)}?token={token}"
+    )
+    assert _picture(hass, "switch", _vm_switch_key(None, "No ID VM")) == (
+        f"{VM_ICON_PATH}/No%20ID%20VM?token={token}"
+    )
+    assert (
+        _picture(hass, "switch", _vm_switch_key(_vm_id(3), "External"))
+        == "https://example.com/vm.png"
+    )
+    for vm_id, name in ((_vm_id(4), "Unsafe"), (_vm_id(5), "Legacy")):
+        assert _picture(hass, "switch", _vm_switch_key(vm_id, name)) is None, name
+
+
+async def test_vm_switch_picture_survives_rename(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """Renaming a VM keeps its ID-based picture URL; removal drops it."""
+    entry = await _setup(hass, mock_async_unraid_client, vms=_vms())
+    key = _vm_switch_key(WIN_ID, "Windows 11")
+    before = _picture(hass, "switch", key)
+    assert before is not None
+    coordinator = entry.runtime_data.coordinator
+
+    vms = [
+        vm.model_copy(update={"name": "Gaming PC"}) if vm.id == WIN_ID else vm
+        for vm in coordinator.data.vms
+    ]
+    coordinator.async_set_updated_data(
+        type(coordinator.data)(**{**coordinator.data.__dict__, "vms": vms})
+    )
+    await hass.async_block_till_done()
+    assert _picture(hass, "switch", key) == before
+
+    coordinator.async_set_updated_data(
+        type(coordinator.data)(**{**coordinator.data.__dict__, "vms": []})
+    )
+    await hass.async_block_till_done()
+    assert _picture(hass, "switch", key) is None
+
+
+async def test_older_agents_leave_vm_pictures_unset(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """VMs from agents without icon fields keep the MDI icon."""
+    await _setup(hass, mock_async_unraid_client)
+
+    assert _picture(hass, "switch", _vm_switch_key("windows-10", "Windows 10")) is None
+
+
+async def test_only_vm_switch_gets_picture(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """VM action buttons and telemetry sensors keep their semantic icons."""
+    entry = await _setup(
+        hass,
+        mock_async_unraid_client,
+        vms=_vms(),
+        **{CONF_ENABLE_VM_DEVICES: True},
+    )
+    registry = er.async_get(hass)
+    for registry_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if registry_entry.disabled_by is not None:
+            registry.async_update_entity(registry_entry.entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    device = dr.async_get(hass).async_get_child_device_by_identifier(
+        (DOMAIN, f"{ENTRY_ID}_vm_{WIN_ID}"), ENTRY_ID
+    )
+    assert device is not None
+    vm_entities = set()
+    pictured = set()
+    for registry_entry in er.async_entries_for_device(registry, device.id):
+        vm_entities.add(registry_entry.domain)
+        state = hass.states.get(registry_entry.entity_id)
+        assert state is not None, registry_entry.entity_id
+        if ATTR_ENTITY_PICTURE in state.attributes:
+            pictured.add(registry_entry.unique_id)
+
+    assert pictured == {f"{ENTRY_ID}_{_vm_switch_key(WIN_ID, 'Windows 11')}"}
+    assert {"button", "sensor", "switch"} <= vm_entities
+    switch_id = registry.async_get_entity_id(
+        "switch", DOMAIN, f"{ENTRY_ID}_{_vm_switch_key(WIN_ID, 'Windows 11')}"
+    )
+    state = hass.states.get(switch_id)
+    assert ATTR_ENTITY_PICTURE in state.state_info["unrecorded_attributes"]
+
+
+async def test_icon_proxy_serves_vm_icon(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """VM icons are fetched by VM ID, hardened and cached."""
+    entry = await _setup(hass, mock_async_unraid_client, vms=_vms())
+    client = await hass_client_no_auth()
+    params = {"token": _token(entry), "v": WIN_HASH}
+
+    for _ in range(2):
+        response = await client.get(f"{VM_ICON_PATH}/{WIN_ID}", params=params)
+        assert response.status == HTTPStatus.OK
+        assert await response.read() == PNG
+        assert response.headers["Content-Type"] == "image/png"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["ETag"] == f'"{WIN_HASH}"'
+        assert response.headers["Cache-Control"] == (
+            "private, max-age=31536000, immutable"
+        )
+
+    mock_async_unraid_client.get_vm_icon.assert_awaited_once_with(WIN_ID, etag=None)
+    mock_async_unraid_client.get_docker_icon.assert_not_awaited()
+    # Docker and VM icons never share cache entries
+    assert entry.runtime_data.icon_cache.get("docker", WIN_ID, WIN_HASH) is None
+
+
+async def test_icon_proxy_serves_vm_icon_by_name_without_id(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """A VM without a libvirt UUID is fetched by its name."""
+    entry = await _setup(hass, mock_async_unraid_client, vms=_vms())
+    client = await hass_client_no_auth()
+
+    response = await client.get(
+        f"{VM_ICON_PATH}/No%20ID%20VM", params={"token": _token(entry)}
+    )
+
+    assert response.status == HTTPStatus.OK
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    mock_async_unraid_client.get_vm_icon.assert_awaited_once_with("No ID VM", etag=None)
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        ("vm/ffffffffffffffffffffffffffffffff", "unknown VM"),
+        ("vm/Windows%2011", "name of a VM that has an ID"),
+        (f"vm/{WIN_ID.upper()}", "non-canonical ID"),
+        (f"vm/{_vm_id(3)}", "external icon only"),
+        (f"vm/{_vm_id(5)}", "older agent"),
+        ("vm/" + "x" * 256, "oversized identifier"),
+        (f"docker/{WIN_ID}", "VM ID under the docker kind"),
+    ],
+)
+async def test_icon_proxy_vm_not_found(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+    path: str,
+    reason: str,
+) -> None:
+    """Only the canonical reference of a VM with a local icon reaches the agent."""
+    entry = await _setup(hass, mock_async_unraid_client, vms=_vms())
+    client = await hass_client_no_auth()
+
+    response = await client.get(
+        f"/api/unraid_management_agent/icon/{ENTRY_ID}/{path}",
+        params={"token": _token(entry)},
+    )
+
+    assert response.status == HTTPStatus.NOT_FOUND, reason
+    assert response.headers["Cache-Control"] == "no-store"
+    mock_async_unraid_client.get_vm_icon.assert_not_awaited()
+    mock_async_unraid_client.get_docker_icon.assert_not_awaited()
+
+
+async def test_icon_proxy_rejects_bad_vm_tokens(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """VM icons need the entry's current token too."""
+    entry = await _setup(hass, mock_async_unraid_client, vms=_vms())
+    client = await hass_client_no_auth()
+    old_token = _token(entry)
+
+    for params in ({}, {"token": "wrong"}):
+        response = await client.get(f"{VM_ICON_PATH}/{WIN_ID}", params=params)
+        assert response.status == HTTPStatus.UNAUTHORIZED
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    response = await client.get(f"{VM_ICON_PATH}/{WIN_ID}", params={"token": old_token})
+    assert response.status == HTTPStatus.UNAUTHORIZED
+    mock_async_unraid_client.get_vm_icon.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        ResourceIcon(content=SVG, content_type="image/svg+xml"),
+        ResourceIcon(content=SVG, content_type="image/png"),
+        ResourceIcon(
+            content=PNG + b"\x00" * (2 * 1024 * 1024), content_type="image/png"
+        ),
+        UnraidConnectionError("down"),
+    ],
+    ids=["svg", "svg-as-png", "oversized", "unreachable"],
+)
+async def test_icon_proxy_vm_upstream_failures(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    mock_async_unraid_client: MagicMock,
+    result: Any,
+) -> None:
+    """Unsafe VM icon payloads never reach the browser."""
+    entry = await _setup(hass, mock_async_unraid_client, vms=_vms())
+    if isinstance(result, Exception):
+        mock_async_unraid_client.get_vm_icon.side_effect = result
+    else:
+        mock_async_unraid_client.get_vm_icon.return_value = result
+    client = await hass_client_no_auth()
+
+    response = await client.get(
+        f"{VM_ICON_PATH}/{WIN_ID}", params={"token": _token(entry)}
+    )
+
+    assert response.status == HTTPStatus.BAD_GATEWAY
+    assert b"<svg" not in await response.read()
+    assert response.headers["Cache-Control"] == "no-store"
+    assert len(entry.runtime_data.icon_cache) == 0
+
+
+async def test_diagnostics_redact_vm_icon_url(
+    hass: HomeAssistant, mock_async_unraid_client: MagicMock
+) -> None:
+    """VM icon URLs are redacted from diagnostics."""
+    entry = await _setup(hass, mock_async_unraid_client, vms=_vms())
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+
+    dumped = json.dumps(diagnostics, default=str)
+    assert "example.com" not in dumped
+    assert _token(entry) not in dumped
+    windows = next(
+        vm for vm in diagnostics["coordinator_data"]["vms"] if vm["id"] == WIN_ID
+    )
+    assert windows["icon_url"] == "**REDACTED**"
+    assert windows["icon_hash"] == WIN_HASH
+    assert windows["has_local_icon"] is True
