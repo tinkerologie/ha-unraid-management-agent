@@ -98,10 +98,10 @@ rules:
   test-coverage:
     status: done
     comment: >
-      pytest suite enforces an 85% coverage floor (currently 87%) for the integration package,
-      excluding the vendored api/models and api/client code. Config flow, coordinator, entities,
-      cleanup, and diagnostics are all covered. Remaining gaps are in fan-speed number
-      entities, event platform, and button edge cases.
+      pytest suite enforces a 95% coverage floor (coverage fail_under; currently about 97%)
+      for the integration package, excluding the vendored api/models and api/client code.
+      Config flow, coordinator, entities, cleanup, diagnostics, and the resource icon
+      proxy are all covered.
 
   # Gold
   devices:
