@@ -25,13 +25,14 @@ from .const import (
 )
 from .entity import (
     UnraidBaseEntity,
+    UnraidContainerEntity,
     build_container_device_info,
     build_vm_device_info,
     container_devices_enabled,
     find_vm,
     vm_devices_enabled,
 )
-from .resource_icon import resolve_resource_icon_url, vm_icon_ref
+from .resource_icon import UnraidIconKind, resolve_resource_icon_url, vm_icon_ref
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,13 +142,11 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
+class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
     """Container control switch."""
 
     _attr_icon = "mdi:docker"
     _attr_assumed_state = False
-    # Tokenised picture URLs change on every setup; keep them out of history
-    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
 
     def __init__(
         self,
@@ -186,17 +185,6 @@ class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
                     self._optimistic_state = None
         super()._handle_coordinator_update()
 
-    def _find_container(self) -> Any | None:
-        """Find the container in coordinator data by name."""
-        data = self.coordinator.data
-        if not data or not data.containers:
-            return None
-
-        for container in data.containers:
-            if getattr(container, "name", None) == self._container_name:
-                return container
-        return None
-
     @property
     def _container_id(self) -> str | None:
         """Get the current container ID for API calls."""
@@ -206,16 +194,6 @@ class UnraidContainerSwitch(UnraidBaseEntity, SwitchEntity):
                 container, "container_id", None
             )
         return None
-
-    @property
-    def entity_picture(self) -> str | None:
-        """Return the container's resource icon, if it has one."""
-        return resolve_resource_icon_url(
-            self.coordinator.config_entry,
-            "docker",
-            self._container_name,
-            self._find_container(),
-        )
 
     @property
     def is_on(self) -> bool:
@@ -374,7 +352,7 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
         """Return the VM's resource icon, if it has one."""
         vm = self._find_vm()
         return resolve_resource_icon_url(
-            self.coordinator.config_entry, "vm", vm_icon_ref(vm), vm
+            self.coordinator.config_entry, UnraidIconKind.VM, vm_icon_ref(vm), vm
         )
 
     @property
@@ -490,13 +468,11 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
             ) from exc
 
 
-class UnraidContainerAutostartSwitch(UnraidBaseEntity, SwitchEntity):
+class UnraidContainerAutostartSwitch(UnraidContainerEntity, SwitchEntity):
     """Container autostart control switch."""
 
     _attr_icon = "mdi:rocket-launch"
     _attr_assumed_state = False
-    # Tokenised picture URLs change on every setup; keep them out of history
-    _unrecorded_attributes = frozenset({ATTR_ENTITY_PICTURE})
     _attr_entity_registry_enabled_default = False
 
     def __init__(
@@ -529,17 +505,6 @@ class UnraidContainerAutostartSwitch(UnraidBaseEntity, SwitchEntity):
                     self._optimistic_state = None
         super()._handle_coordinator_update()
 
-    def _find_container(self) -> Any | None:
-        """Find the container in coordinator data by name."""
-        data = self.coordinator.data
-        if not data or not data.containers:
-            return None
-
-        for container in data.containers:
-            if getattr(container, "name", None) == self._container_name:
-                return container
-        return None
-
     @property
     def _container_id(self) -> str | None:
         """Get the current container ID for API calls."""
@@ -549,16 +514,6 @@ class UnraidContainerAutostartSwitch(UnraidBaseEntity, SwitchEntity):
                 container, "container_id", None
             )
         return None
-
-    @property
-    def entity_picture(self) -> str | None:
-        """Return the container's resource icon, if it has one."""
-        return resolve_resource_icon_url(
-            self.coordinator.config_entry,
-            "docker",
-            self._container_name,
-            self._find_container(),
-        )
 
     @property
     def available(self) -> bool:

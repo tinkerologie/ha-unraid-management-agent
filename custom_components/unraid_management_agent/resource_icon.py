@@ -20,8 +20,9 @@ import re
 import secrets
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urlencode, urlsplit
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 ICON_PROXY_URL: Final = f"/api/{DOMAIN}/icon/{{entry_id}}/{{kind}}/{{resource_id}}"
-_VIEW_REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_icon_view_registered")
+_VIEW_REGISTERED: Final[HassKey[bool]] = HassKey(f"{DOMAIN}_icon_view_registered")
 
 # Cache bounds: icons are small, but each may be up to 2 MiB
 ICON_CACHE_TTL: Final = 3600.0  # seconds, matches the agent's max-age
@@ -63,6 +64,13 @@ def new_icon_token() -> str:
 
 
 # Icon sources ---------------------------------------------------------------
+
+
+class UnraidIconKind(StrEnum):
+    """Resource kinds with icons, as named in proxy URLs."""
+
+    DOCKER = "docker"
+    VM = "vm"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,9 +124,11 @@ async def _fetch_vm_icon(
 
 
 # Kinds the proxy serves; a kind is added by registering its source here
-ICON_SOURCES: dict[str, UnraidIconSource] = {
-    "docker": UnraidIconSource(find=_find_container, fetch=_fetch_docker_icon),
-    "vm": UnraidIconSource(find=_find_vm, fetch=_fetch_vm_icon),
+ICON_SOURCES: Final[Mapping[str, UnraidIconSource]] = {
+    UnraidIconKind.DOCKER: UnraidIconSource(
+        find=_find_container, fetch=_fetch_docker_icon
+    ),
+    UnraidIconKind.VM: UnraidIconSource(find=_find_vm, fetch=_fetch_vm_icon),
 }
 
 

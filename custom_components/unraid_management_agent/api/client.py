@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urljoin
 
 from .exceptions import (
@@ -118,7 +118,7 @@ _DEFAULT_CONCURRENCY: int = 10  # max simultaneous API requests
 # Container updates download images before returning;
 # the agent allows a container update up to 10 minutes.
 _UPDATE_TIMEOUT: float = 1200.0  # seconds
-_ICON_CHUNK_BYTES: int = 64 * 1024
+_ICON_CHUNK_BYTES: Final = 64 * 1024
 
 
 def _unquote_etag(value: str | None) -> str | None:
