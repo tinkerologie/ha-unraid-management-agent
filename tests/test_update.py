@@ -7,13 +7,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.components.update import (
-    ATTR_IN_PROGRESS,
-    ATTR_INSTALLED_VERSION,
-    ATTR_LATEST_VERSION,
-    ATTR_TITLE,
     DATA_COMPONENT,
-    SERVICE_INSTALL,
     UpdateEntityFeature,
+    UpdateEntityStateAttribute,
+    UpdateService,
 )
 from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN
 from homeassistant.const import (
@@ -148,7 +145,7 @@ def _entity(hass: HomeAssistant, key: str) -> Any:
 
 async def _install(hass: HomeAssistant, entity_id: str) -> None:
     await hass.services.async_call(
-        UPDATE_DOMAIN, SERVICE_INSTALL, {ATTR_ENTITY_ID: entity_id}, blocking=True
+        UPDATE_DOMAIN, UpdateService.INSTALL, {ATTR_ENTITY_ID: entity_id}, blocking=True
     )
 
 
@@ -207,9 +204,11 @@ async def test_os_update(
     assert entity_id == "update.unraid_test_unraid_os"
     os_state = hass.states.get(entity_id)
     assert os_state.state == state
-    assert os_state.attributes[ATTR_INSTALLED_VERSION] == installed
-    assert os_state.attributes[ATTR_LATEST_VERSION] == latest
-    assert os_state.attributes[ATTR_TITLE] == "Unraid OS"
+    assert (
+        os_state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == installed
+    )
+    assert os_state.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == latest
+    assert os_state.attributes[UpdateEntityStateAttribute.TITLE] == "Unraid OS"
     assert os_state.attributes[ATTR_SUPPORTED_FEATURES] == 0
 
 
@@ -237,14 +236,14 @@ async def test_plugin_updates(
 
     ca = hass.states.get("update.unraid_test_plugin_community_applications")
     assert ca.state == STATE_ON
-    assert ca.attributes[ATTR_INSTALLED_VERSION] == "2026.10.01"
-    assert ca.attributes[ATTR_LATEST_VERSION] == "2026.10.06"
-    assert ca.attributes[ATTR_TITLE] == "community.applications"
+    assert ca.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "2026.10.01"
+    assert ca.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "2026.10.06"
+    assert ca.attributes[UpdateEntityStateAttribute.TITLE] == "community.applications"
     assert ca.attributes[ATTR_SUPPORTED_FEATURES] == 0
 
     scripts = hass.states.get("update.unraid_test_plugin_user_scripts")
     assert scripts.state == STATE_OFF
-    assert scripts.attributes[ATTR_LATEST_VERSION] == "2026.09.01"
+    assert scripts.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "2026.09.01"
 
     # The agent's own plugin is shown like any other
     agent = hass.states.get("update.unraid_test_plugin_unraid_management_agent")
@@ -367,15 +366,24 @@ async def test_container_updates(
 
     plex = hass.states.get("update.unraid_test_container_plex_image")
     assert plex.state == STATE_ON
-    assert plex.attributes[ATTR_INSTALLED_VERSION] == "aaaaaaaaaaaa"
-    assert plex.attributes[ATTR_LATEST_VERSION] == "bbbbbbbbbbbb"
-    assert plex.attributes[ATTR_TITLE] == "plexinc/pms-docker:latest"
+    assert (
+        plex.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "aaaaaaaaaaaa"
+    )
+    assert plex.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "bbbbbbbbbbbb"
+    assert (
+        plex.attributes[UpdateEntityStateAttribute.TITLE] == "plexinc/pms-docker:latest"
+    )
     assert plex.attributes[ATTR_SUPPORTED_FEATURES] == INSTALL_PROGRESS
 
     sonarr = hass.states.get("update.unraid_test_container_sonarr_image")
     assert sonarr.state == STATE_OFF
-    assert sonarr.attributes[ATTR_INSTALLED_VERSION] == "cccccccccccc"
-    assert sonarr.attributes[ATTR_LATEST_VERSION] == "cccccccccccc"
+    assert (
+        sonarr.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION]
+        == "cccccccccccc"
+    )
+    assert (
+        sonarr.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "cccccccccccc"
+    )
 
     # Without container devices they sit on the server device
     server = dr.async_get(hass).async_get_device_by_identifier(
@@ -426,7 +434,7 @@ async def test_container_updates_added_when_containers_appear(
     # Not checked yet: no update information for the container
     plex = hass.states.get("update.unraid_test_container_plex_image")
     assert plex.state == STATE_UNKNOWN
-    assert plex.attributes[ATTR_INSTALLED_VERSION] is None
+    assert plex.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] is None
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")
@@ -459,13 +467,20 @@ async def test_container_update_states(
 
     plex = hass.states.get("update.unraid_test_container_plex_image")
     assert plex.state == STATE_UNKNOWN
-    assert plex.attributes[ATTR_INSTALLED_VERSION] == "aaaaaaaaaaaa"
-    assert plex.attributes[ATTR_LATEST_VERSION] is None
+    assert (
+        plex.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "aaaaaaaaaaaa"
+    )
+    assert plex.attributes[UpdateEntityStateAttribute.LATEST_VERSION] is None
 
     sonarr = hass.states.get("update.unraid_test_container_sonarr_image")
     assert sonarr.state == STATE_ON
-    assert sonarr.attributes[ATTR_INSTALLED_VERSION] == "999999999999"
-    assert sonarr.attributes[ATTR_LATEST_VERSION] == "111111111111"
+    assert (
+        sonarr.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION]
+        == "999999999999"
+    )
+    assert (
+        sonarr.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "111111111111"
+    )
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")
@@ -491,8 +506,10 @@ async def test_container_install(
     # digest is shown until the agent reports something new
     state = hass.states.get(entity_id)
     assert state.state == STATE_OFF
-    assert state.attributes[ATTR_INSTALLED_VERSION] == "bbbbbbbbbbbb"
-    assert state.attributes[ATTR_IN_PROGRESS] is False
+    assert (
+        state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "bbbbbbbbbbbb"
+    )
+    assert state.attributes[UpdateEntityStateAttribute.IN_PROGRESS] is False
 
     # A newer image is published later
     newer = "sha256:" + "d" * 64
@@ -512,8 +529,10 @@ async def test_container_install(
     await hass.async_block_till_done()
     state = hass.states.get(entity_id)
     assert state.state == STATE_ON
-    assert state.attributes[ATTR_INSTALLED_VERSION] == "bbbbbbbbbbbb"
-    assert state.attributes[ATTR_LATEST_VERSION] == "dddddddddddd"
+    assert (
+        state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "bbbbbbbbbbbb"
+    )
+    assert state.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "dddddddddddd"
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")
@@ -542,7 +561,9 @@ async def test_container_install_by_name_and_failure(
     mock_async_unraid_client.update_container.assert_awaited_once_with("plex")
     state = hass.states.get(entity_id)
     assert state.state == STATE_ON
-    assert state.attributes[ATTR_INSTALLED_VERSION] == "aaaaaaaaaaaa"
+    assert (
+        state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "aaaaaaaaaaaa"
+    )
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")

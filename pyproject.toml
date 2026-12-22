@@ -21,7 +21,7 @@ keywords = ["home-assistant", "unraid", "hacs", "integration"]
 
 dependencies = [
     "pydantic>=2.12.2,<3.0.0",
-    "websockets>=16.0,<18.0.0",
+    "websockets>=15.0.1,<18.0.0",
 ]
 
 [project.optional-dependencies]
@@ -40,6 +40,9 @@ test = [
     # Home Assistant's official test plugin pins the matching homeassistant
     # release; upgrade both together.
     "pytest-homeassistant==2026.12.2",
+    # pytest-homeassistant 2026.12.x patches habluetooth.util.recover_adapter,
+    # which was removed in habluetooth 10.0.0.
+    "habluetooth<10",
     "pytest-cov>=7.1.0",
     "pytest-timeout>=2.4.0",
 ]

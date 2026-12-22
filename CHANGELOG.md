@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Migrate `tests/test_update.py` from deprecated `homeassistant.components.update` `ATTR_*` and `SERVICE_INSTALL` constants to `UpdateEntityStateAttribute` and `UpdateService.INSTALL` for Home Assistant 2027.1+/2028.2 readiness (#346, #349).
+- Align `websockets` version constraint in `pyproject.toml` (`>=15.0.1,<18.0.0`) with `manifest.json` and Home Assistant Core constraints (#349).
+- Standardize `StaticPathConfig` import in `frontend.py` to `homeassistant.components.http` and clean up YAML-mode extra JS module URLs via `remove_extra_js_url` when the last config entry unloads (#349).
+
+### Fixed
+
+- Constrain `habluetooth<10` for `pytest-homeassistant` `2026.x` test environments (`pyproject.toml`, `script/test`, and `.github/workflows/ha-next.yml`) to prevent failures after `habluetooth` 10.x removed `habluetooth.util.recover_adapter` (#349).
+
 ## [2026.12.2] — 2026-12-18
 
 ### Added

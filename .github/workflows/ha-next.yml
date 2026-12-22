@@ -71,6 +71,11 @@ jobs:
             uv pip install -e . "homeassistant @ $CORE" \
               "pytest-homeassistant @ $CORE#subdirectory=packages/pytest-homeassistant" "${TEST_TOOLS[@]}"
           elif [ -n "$HARNESS_VERSION" ]; then
+            if [[ "$HARNESS_VERSION" == 2026.* ]]; then
+              # pytest-homeassistant 2026.x patches habluetooth.util.recover_adapter,
+              # which was removed in habluetooth 10.0.0.
+              TEST_TOOLS+=("habluetooth<10")
+            fi
             uv pip install -e . "homeassistant==$HA_VERSION" "pytest-homeassistant==$HARNESS_VERSION" "${TEST_TOOLS[@]}"
           else
             uv pip install -e . "homeassistant==$HA_VERSION"

@@ -9,10 +9,11 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from homeassistant.components.frontend import add_extra_js_url
-from homeassistant.components.http.server import StaticPathConfig
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
+from homeassistant.core import callback
 from homeassistant.loader import async_get_integration
 from homeassistant.util.hass_dict import HassKey
 
@@ -28,6 +29,7 @@ FRONTEND_PATH: Final = Path(__file__).parent / "frontend"
 CARD_FILES: Final = ("unraid-cards.js",)
 _REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_frontend_registered")
 _STATIC_REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_frontend_static_registered")
+_EXTRA_JS_URLS: HassKey[set[str]] = HassKey(f"{DOMAIN}_frontend_extra_js_urls")
 
 
 def _frontend_digest(path: Path) -> str:
@@ -121,5 +123,22 @@ async def _async_register_resources(hass: HomeAssistant, urls: dict[str, str]) -
                     existing["id"], {"url": versioned_url, "res_type": "module"}
                 )
     else:
+        registered_urls = hass.data.setdefault(_EXTRA_JS_URLS, set())
         for url in urls.values():
             add_extra_js_url(hass, url)
+            registered_urls.add(url)
+
+
+@callback
+def async_unregister_frontend(hass: HomeAssistant) -> None:
+    """Remove extra JS module URLs registered in YAML mode when the last entry unloads."""
+    extra_urls = hass.data.pop(_EXTRA_JS_URLS, set())
+    if not extra_urls:
+        return
+    for url in sorted(extra_urls):
+        try:
+            remove_extra_js_url(hass, url)
+        except KeyError:
+            _LOGGER.debug("Frontend extra JS URL registry unavailable during unload")
+            break
+    hass.data.pop(_REGISTERED, None)
