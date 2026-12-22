@@ -29,8 +29,8 @@ cd "$SCRIPT_DIR/.."
 TEST_PYTHON_VERSION="3.14.2"
 # Fallback versions used when PyPI is unreachable. pytest-homeassistant is
 # released with every Home Assistant version and pins that exact release.
-TEST_HOME_ASSISTANT_VERSION="2026.11.0b6"
-TEST_PLUGIN_VERSION="2026.11.0b6"
+TEST_HOME_ASSISTANT_VERSION="2026.12.2"
+TEST_PLUGIN_VERSION="2026.12.2"
 
 # shellcheck source=script/.lib/output.sh
 source "$SCRIPT_DIR/.lib/output.sh"
@@ -122,10 +122,17 @@ source "$TEST_VENV_PATH/bin/activate"
 log_info "Installing compatible Home Assistant test dependencies"
 # The old plugin supplies overlapping fixtures; never install both.
 uv pip uninstall pytest-homeassistant-custom-component >/dev/null 2>&1 || true
+EXTRA_CONSTRAINTS=()
+if [[ "$TEST_PLUGIN_VERSION" == 2026.* ]]; then
+    # pytest-homeassistant 2026.x patches habluetooth.util.recover_adapter,
+    # which was removed in habluetooth 10.0.0.
+    EXTRA_CONSTRAINTS+=("habluetooth<10")
+fi
 uv pip install \
     -e . \
     "homeassistant==${TEST_HOME_ASSISTANT_VERSION}" \
     "pytest-homeassistant==${TEST_PLUGIN_VERSION}" \
+    "${EXTRA_CONSTRAINTS[@]}" \
     "pytest>=8.0.0" \
     "pytest-asyncio>=0.23.0" \
     "pytest-cov>=4.0.0" \

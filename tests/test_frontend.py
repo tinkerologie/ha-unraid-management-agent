@@ -12,15 +12,20 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.unraid_management_agent import async_setup, frontend
+from custom_components.unraid_management_agent.const import DOMAIN
 from custom_components.unraid_management_agent.frontend import (
     CARD_FILES,
     FRONTEND_PATH,
     FRONTEND_URL_BASE,
     _frontend_digest,
     async_register_frontend,
+    async_unregister_frontend,
 )
+
+from .const import MOCK_CONFIG, MOCK_OPTIONS
 
 MANIFEST = Path(frontend.__file__).parent / "manifest.json"
 
@@ -172,12 +177,123 @@ async def test_skips_when_http_or_frontend_missing(hass: HomeAssistant) -> None:
 async def test_falls_back_to_extra_js_url_in_yaml_mode(
     hass: HomeAssistant, http: MagicMock
 ) -> None:
-    """YAML mode falls back to add_extra_js_url."""
+    """YAML mode falls back to add_extra_js_url and records registered URLs."""
+    expected = _expected_urls()
     hass.data[LOVELACE_DATA] = SimpleNamespace(resources=None)
     with patch.object(frontend, "add_extra_js_url") as add_js:
         await async_register_frontend(hass)
 
-    assert add_js.call_count > 0
+    assert add_js.call_count == len(expected)
+    assert hass.data[frontend._EXTRA_JS_URLS] == set(expected.values())
+
+
+async def test_unregister_frontend_removes_extra_js_urls(
+    hass: HomeAssistant, http: MagicMock
+) -> None:
+    """Unregistering removes YAML-mode extra JS URLs and allows re-registration."""
+    expected = list(_expected_urls().values())
+    hass.data[LOVELACE_DATA] = SimpleNamespace(resources=None)
+    with (
+        patch.object(frontend, "add_extra_js_url") as add_js,
+        patch.object(frontend, "remove_extra_js_url") as remove_js,
+    ):
+        await async_register_frontend(hass)
+        async_unregister_frontend(hass)
+
+        assert [call.args for call in remove_js.call_args_list] == [
+            (hass, url) for url in sorted(expected)
+        ]
+        assert frontend._EXTRA_JS_URLS not in hass.data
+        assert frontend._REGISTERED not in hass.data
+
+        # Re-registering after unload adds extra JS URLs again without re-registering static paths
+        await async_register_frontend(hass)
+
+    assert add_js.call_count == len(expected) * 2
+    http.async_register_static_paths.assert_awaited_once()
+
+
+async def test_unregister_frontend_handles_missing_registry(
+    hass: HomeAssistant, http: MagicMock
+) -> None:
+    """Missing frontend extra JS registry on unload is handled cleanly."""
+    hass.data[LOVELACE_DATA] = SimpleNamespace(resources=None)
+    with (
+        patch.object(frontend, "add_extra_js_url"),
+        patch.object(frontend, "remove_extra_js_url", side_effect=KeyError("missing")),
+    ):
+        await async_register_frontend(hass)
+        async_unregister_frontend(hass)
+
+    assert frontend._EXTRA_JS_URLS not in hass.data
+    assert frontend._REGISTERED not in hass.data
+
+
+async def test_unregister_frontend_noop_in_storage_mode(
+    hass: HomeAssistant, http: MagicMock
+) -> None:
+    """Storage-mode resources are not removed on integration unload."""
+    with (
+        patch.object(frontend, "ResourceStorageCollection", FakeResources),
+        patch.object(frontend, "remove_extra_js_url") as remove_js,
+    ):
+        await async_register_frontend(hass)
+        async_unregister_frontend(hass)
+
+    remove_js.assert_not_called()
+    assert hass.data.get(frontend._REGISTERED) is True
+
+
+@pytest.mark.usefixtures(
+    "mock_unraid_client_class", "mock_unraid_websocket_client_class"
+)
+async def test_unload_last_entry_unregisters_extra_js_and_reload_reregisters(
+    hass: HomeAssistant, http: MagicMock
+) -> None:
+    """Extra JS URLs are removed only when the last config entry unloads and restored on reload."""
+    expected = list(_expected_urls().values())
+    hass.data[LOVELACE_DATA] = SimpleNamespace(resources=None)
+
+    entry_a = MockConfigEntry(
+        domain=DOMAIN,
+        title="Unraid A",
+        data={**MOCK_CONFIG, "host": "192.168.1.100"},
+        options=MOCK_OPTIONS,
+        entry_id="entry_a",
+    )
+    entry_b = MockConfigEntry(
+        domain=DOMAIN,
+        title="Unraid B",
+        data={**MOCK_CONFIG, "host": "192.168.1.101"},
+        options=MOCK_OPTIONS,
+        entry_id="entry_b",
+    )
+    entry_a.add_to_hass(hass)
+
+    with (
+        patch.object(frontend, "add_extra_js_url") as add_js,
+        patch.object(frontend, "remove_extra_js_url") as remove_js,
+    ):
+        assert await hass.config_entries.async_setup(entry_a.entry_id)
+        entry_b.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry_b.entry_id)
+        await hass.async_block_till_done()
+        assert add_js.call_count == len(expected)
+
+        # Unloading one of two entries keeps extra JS URLs registered
+        assert await hass.config_entries.async_unload(entry_a.entry_id)
+        await hass.async_block_till_done()
+        remove_js.assert_not_called()
+
+        # Unloading the last loaded entry removes extra JS URLs
+        assert await hass.config_entries.async_unload(entry_b.entry_id)
+        await hass.async_block_till_done()
+        assert remove_js.call_count == len(expected)
+
+        # Setting up an entry again re-registers extra JS URLs
+        assert await hass.config_entries.async_setup(entry_b.entry_id)
+        await hass.async_block_till_done()
+        assert add_js.call_count == len(expected) * 2
 
 
 async def test_logs_error_on_exception(

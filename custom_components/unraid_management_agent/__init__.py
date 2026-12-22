@@ -60,7 +60,7 @@ from .entity import (
     group_device_identifier,
     is_group_device_enabled,
 )
-from .frontend import async_register_frontend
+from .frontend import async_register_frontend, async_unregister_frontend
 from .nic import async_remove_nic_devices
 from .presence import Presence, device_presence
 from .resource_icon import async_register_icon_view
@@ -772,6 +772,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: UnraidConfigEntry) -> bo
 
     entry.async_on_unload(coordinator.async_add_listener(_on_coordinator_update))
 
+    # Re-register frontend resources if previously unregistered when the last entry unloaded
+    await async_register_frontend(hass)
+
     return True
 
 
@@ -809,6 +812,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: UnraidConfigEntry) -> b
         # Close the client session
         await entry.runtime_data.client.close()
         entry.runtime_data.icon_cache.clear()
+        if not any(
+            other.entry_id != entry.entry_id
+            for other in hass.config_entries.async_loaded_entries(DOMAIN)
+        ):
+            async_unregister_frontend(hass)
 
     return unload_ok
 
