@@ -39,7 +39,7 @@ test = [
     "pytest-asyncio>=1.3.0",
     # Home Assistant's official test plugin pins the matching homeassistant
     # release; upgrade both together.
-    "pytest-homeassistant==2026.12.2",
+    "pytest-homeassistant==2026.12.3",
     # pytest-homeassistant 2026.12.x patches habluetooth.util.recover_adapter,
     # which was removed in habluetooth 10.0.0.
     "habluetooth<10",
