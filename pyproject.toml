@@ -42,7 +42,7 @@ test = [
     "pytest-homeassistant==2026.12.3",
     # pytest-homeassistant 2026.12.x patches habluetooth.util.recover_adapter,
     # which was removed in habluetooth 10.0.0.
-    "habluetooth<10",
+    "habluetooth<11",
     "pytest-cov>=7.1.0",
     "pytest-timeout>=2.4.0",
 ]
