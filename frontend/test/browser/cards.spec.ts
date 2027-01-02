@@ -207,4 +207,72 @@ test.describe("Unraid Lovelace Dashboard Cards Browser Tests", () => {
     await expect(card.getByRole("button", { name: "All (1)", exact: true })).toHaveCSS("transition-duration", "0s");
   });
 
+  test("renders array degradation and boot/config health indicators in storage and server cards", async ({ page }) => {
+    await page.evaluate(() => {
+      const mockHass = (window as any).mockHass;
+      const updated = {
+        ...mockHass,
+        states: {
+          ...mockHass.states,
+          "binary_sensor.cube_array_degraded": {
+            entity_id: "binary_sensor.cube_array_degraded",
+            state: "on",
+            attributes: {
+              device_class: "problem",
+              num_disabled_disks: 1,
+              num_missing_disks: 1,
+              fs_state: "Started",
+            },
+          },
+          "binary_sensor.cube_safe_mode": {
+            entity_id: "binary_sensor.cube_safe_mode",
+            state: "on",
+            attributes: { device_class: "problem", start_mode: "Normal" },
+          },
+          "binary_sensor.cube_config_problem": {
+            entity_id: "binary_sensor.cube_config_problem",
+            state: "on",
+            attributes: {
+              device_class: "problem",
+              config_error: "invalid",
+              start_mode: "Normal",
+            },
+          },
+        },
+        entities: {
+          ...mockHass.entities,
+          "binary_sensor.cube_array_degraded": {
+            entity_id: "binary_sensor.cube_array_degraded",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "array_degraded",
+          },
+          "binary_sensor.cube_safe_mode": {
+            entity_id: "binary_sensor.cube_safe_mode",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "safe_mode",
+          },
+          "binary_sensor.cube_config_problem": {
+            entity_id: "binary_sensor.cube_config_problem",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "config_problem",
+          },
+        },
+      };
+      (document.querySelector("#storage-card") as any).hass = updated;
+      (document.querySelector("#server-card") as any).hass = updated;
+    });
+
+    const storageCard = page.locator("#storage-card");
+    await expect(storageCard.getByText("Array Degraded").first()).toBeVisible();
+    await expect(storageCard.getByText(/1 disabled.*1 missing.*FS: Started/)).toBeVisible();
+
+    const serverCard = page.locator("#server-card");
+    await expect(serverCard.getByText("Safe Mode").first()).toBeVisible();
+    await expect(serverCard.getByText("Config Error").first()).toBeVisible();
+    await expect(serverCard.getByText("Array Degraded").first()).toBeVisible();
+  });
+
 });

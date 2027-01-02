@@ -467,6 +467,27 @@
           "off": "mdi:shield-check"
         }
       },
+      "array_degraded": {
+        "default": "mdi:harddisk",
+        "state": {
+          "on": "mdi:harddisk-remove",
+          "off": "mdi:harddisk"
+        }
+      },
+      "safe_mode": {
+        "default": "mdi:shield-check",
+        "state": {
+          "on": "mdi:shield-alert",
+          "off": "mdi:shield-check"
+        }
+      },
+      "config_problem": {
+        "default": "mdi:cog",
+        "state": {
+          "on": "mdi:alert-circle",
+          "off": "mdi:cog"
+        }
+      },
       "ups_connected": {
         "default": "mdi:battery",
         "state": {

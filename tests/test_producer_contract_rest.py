@@ -89,6 +89,24 @@ NUT = {
 }
 
 REST = {
+    "array-degraded": (
+        "get_array_status",
+        (),
+        {
+            "state": "STARTED",
+            "parity_valid": False,
+            "num_disks": 10,
+            "num_data_disks": 8,
+            "num_parity_disks": 2,
+            "num_disabled_disks": 1,
+            "num_invalid_disks": 1,
+            "num_missing_disks": 1,
+            "num_new_disks": 0,
+            "num_mounted_disks": 7,
+            "num_unmountable_disks": 1,
+            "fs_state": "Started",
+        },
+    ),
     "network-services": ("get_network_services", (), NETWORK),
     "legacy-network": ("get_network_services", (), NETWORK),
     "zfs-pools": ("list_zfs_pools", (), ZFS_LIST),
@@ -189,6 +207,32 @@ REST = {
             "collectors.0.name": "disk",
             "collectors.0.required": False,
             "collectors.0.publish_count": 2,
+        },
+    ),
+    "system-boot-health": (
+        "get_system_info",
+        (),
+        {
+            "hostname": "tower",
+            "version": "7.3.1",
+            "agent_version": "2026.12.01",
+            "safe_mode": True,
+            "start_mode": "Normal",
+            "config_valid": False,
+            "config_error": "invalid",
+        },
+    ),
+    "system-boot-health-omitted": (
+        "get_system_info",
+        (),
+        {
+            "hostname": "tower",
+            "version": "7.3.1",
+            "agent_version": "2026.12.01",
+            "safe_mode": None,
+            "start_mode": None,
+            "config_valid": None,
+            "config_error": None,
         },
     ),
 }

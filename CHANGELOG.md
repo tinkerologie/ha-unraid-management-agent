@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add operational health and array degradation signals from Management Agent `var.ini` telemetry: optional `ArrayStatus` counts (`num_disabled_disks`, `num_invalid_disks`, `num_missing_disks`, `num_new_disks`, `num_mounted_disks`, `num_unmountable_disks`, `fs_state`) and `SystemInfo` boot/configuration flags (`safe_mode`, `start_mode`, `config_valid`, `config_error`), enabled-by-default `problem` binary sensors (`array_degraded`, `safe_mode`, `config_problem`) that remain unavailable on older agents and suppress `array_degraded` on pool-only servers, additional attributes on the `array_usage` and `system_status` sensors without changing existing entity IDs or unique IDs, degraded-array and Safe Mode/config-error indicators on the Storage and Server dashboard cards, and synced offline producer contract fixtures (`array-degraded`, `system-boot-health`, `system-boot-health-omitted`) (#364).
+
 ### Changed
 
 - Migrate `tests/test_update.py` from deprecated `homeassistant.components.update` `ATTR_*` and `SERVICE_INSTALL` constants to `UpdateEntityStateAttribute` and `UpdateService.INSTALL` for Home Assistant 2027.1+/2028.2 readiness (#346, #349).

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Final, cast
+from typing import Any, Final, TypeGuard, cast
 
 from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
@@ -160,6 +160,146 @@ def _is_parity_invalid(coordinator: UnraidDataUpdateCoordinator) -> bool:
         # Only report invalid when explicitly False (not None/missing)
         return parity_valid is False
     return False
+
+
+# =============================================================================
+# Operational Health & Array Degradation Functions (#364)
+# =============================================================================
+
+_ARRAY_DEGRADATION_FIELDS: Final = (
+    "num_disabled_disks",
+    "num_invalid_disks",
+    "num_missing_disks",
+    "num_unmountable_disks",
+)
+
+_ARRAY_DEGRADATION_ATTR_FIELDS: Final = (
+    "num_disabled_disks",
+    "num_invalid_disks",
+    "num_missing_disks",
+    "num_new_disks",
+    "num_mounted_disks",
+    "num_unmountable_disks",
+)
+
+
+def _is_int_count(value: Any) -> TypeGuard[int]:
+    """Return true when value is a concrete integer count (not bool or mock)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _supports_array_degraded(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Suppress array_degraded on pool-only servers."""
+    return not has_no_array_disks(coordinator.data)
+
+
+def _has_array_degradation_counts(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true when the agent reports at least one array degradation count."""
+    data = coordinator.data
+    if not data or not data.array or has_no_array_disks(data):
+        return False
+    return any(
+        _is_int_count(getattr(data.array, field, None))
+        for field in _ARRAY_DEGRADATION_FIELDS
+    )
+
+
+def _is_array_degraded(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true when any array degradation disk count is greater than zero."""
+    data = coordinator.data
+    if not data or not data.array or has_no_array_disks(data):
+        return False
+    for field in _ARRAY_DEGRADATION_FIELDS:
+        value = getattr(data.array, field, None)
+        if _is_int_count(value) and value > 0:
+            return True
+    return False
+
+
+def _array_degraded_attributes(
+    coordinator: UnraidDataUpdateCoordinator,
+) -> dict[str, Any]:
+    """Return array degradation counts and filesystem state attributes."""
+    data = coordinator.data
+    if not data or not data.array:
+        return {}
+    attrs: dict[str, Any] = {}
+    for field in _ARRAY_DEGRADATION_ATTR_FIELDS:
+        value = getattr(data.array, field, None)
+        if _is_int_count(value):
+            attrs[field] = value
+    fs_state = getattr(data.array, "fs_state", None)
+    if isinstance(fs_state, str) and fs_state != "":
+        attrs["fs_state"] = fs_state
+    return attrs
+
+
+def _has_safe_mode(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true when safe_mode is explicitly reported as a boolean."""
+    data = coordinator.data
+    return (
+        data is not None
+        and data.system is not None
+        and isinstance(getattr(data.system, "safe_mode", None), bool)
+    )
+
+
+def _is_safe_mode(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true when the server booted in Safe Mode."""
+    data = coordinator.data
+    return (
+        data is not None
+        and data.system is not None
+        and getattr(data.system, "safe_mode", None) is True
+    )
+
+
+def _safe_mode_attributes(coordinator: UnraidDataUpdateCoordinator) -> dict[str, Any]:
+    """Return boot mode attributes for the safe_mode binary sensor."""
+    data = coordinator.data
+    if not data or not data.system:
+        return {}
+    start_mode = getattr(data.system, "start_mode", None)
+    if isinstance(start_mode, str) and start_mode != "":
+        return {"start_mode": start_mode}
+    return {}
+
+
+def _has_config_valid(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true when config_valid is explicitly reported as a boolean."""
+    data = coordinator.data
+    return (
+        data is not None
+        and data.system is not None
+        and isinstance(getattr(data.system, "config_valid", None), bool)
+    )
+
+
+def _is_config_problem(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true when Unraid reports config_valid as False."""
+    data = coordinator.data
+    return (
+        data is not None
+        and data.system is not None
+        and getattr(data.system, "config_valid", None) is False
+    )
+
+
+def _config_problem_attributes(
+    coordinator: UnraidDataUpdateCoordinator,
+) -> dict[str, Any]:
+    """Return configuration error and boot start mode attributes."""
+    data = coordinator.data
+    if not data or not data.system:
+        return {}
+    attrs: dict[str, Any] = {}
+    config_error = getattr(data.system, "config_error", None)
+    if isinstance(config_error, str) and config_error != "":
+        attrs["config_error"] = config_error
+    start_mode = getattr(data.system, "start_mode", None)
+    if isinstance(start_mode, str) and start_mode != "":
+        attrs["start_mode"] = start_mode
+    return attrs
 
 
 def _is_ups_connected(coordinator: UnraidDataUpdateCoordinator) -> bool:
@@ -400,6 +540,37 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[UnraidBinarySensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=_is_parity_invalid,
         supported_fn=_has_parity_disks,
+    ),
+    UnraidBinarySensorEntityDescription(
+        key="array_degraded",
+        translation_key="array_degraded",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        icon="mdi:harddisk",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=_is_array_degraded,
+        available_fn=_has_array_degradation_counts,
+        supported_fn=_supports_array_degraded,
+        extra_state_attributes_fn=_array_degraded_attributes,
+    ),
+    UnraidBinarySensorEntityDescription(
+        key="safe_mode",
+        translation_key="safe_mode",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        icon="mdi:shield-check",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=_is_safe_mode,
+        available_fn=_has_safe_mode,
+        extra_state_attributes_fn=_safe_mode_attributes,
+    ),
+    UnraidBinarySensorEntityDescription(
+        key="config_problem",
+        translation_key="config_problem",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        icon="mdi:cog",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=_is_config_problem,
+        available_fn=_has_config_valid,
+        extra_state_attributes_fn=_config_problem_attributes,
     ),
     UnraidBinarySensorEntityDescription(
         key="ups_connected",
@@ -780,6 +951,13 @@ class UnraidBinarySensorEntity(UnraidBaseEntity, BinarySensorEntity):
             self._attr_device_info = build_group_device_info(
                 coordinator, entity_description.device_group
             )
+
+    @property
+    def available(self) -> bool:
+        """Return if entity is available."""
+        return super().available and self.entity_description.available_fn(
+            self.coordinator
+        )
 
     @property
     def is_on(self) -> bool:

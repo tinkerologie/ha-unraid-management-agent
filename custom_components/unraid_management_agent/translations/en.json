@@ -603,6 +603,15 @@
       "parity_valid": {
         "name": "Parity Valid"
       },
+      "array_degraded": {
+        "name": "Array Degraded"
+      },
+      "safe_mode": {
+        "name": "Safe Mode"
+      },
+      "config_problem": {
+        "name": "Configuration Problem"
+      },
       "ups_connected": {
         "name": "UPS Connected"
       },

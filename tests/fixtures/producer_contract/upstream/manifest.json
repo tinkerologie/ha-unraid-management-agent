@@ -7,6 +7,22 @@
   "timestamp_sentinel": "2000-01-01T00:00:00Z",
   "cases": [
     {
+      "id": "array-degraded",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/array",
+      "status": 200,
+      "model": "dto.ArrayStatus",
+      "case": "Array status with var.ini degradation, mount, and filesystem state fields",
+      "semantics": [
+        "object",
+        "zero"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "array-degraded.json",
+      "sha256": "8f0bde4781604ba45e0c692d9657c5455ffdc67c0caf1bf3a1fcf7becd733c3b"
+    },
+    {
       "id": "capabilities",
       "transport": "rest",
       "method": "GET",
@@ -363,6 +379,38 @@
       "origin": "dto-constructed",
       "fixture": "source-health-event.json",
       "sha256": "c6c6e010a2b07b9275e64161130a5418e123f8d953db7a31d9a456e043dd4e0e"
+    },
+    {
+      "id": "system-boot-health",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/system",
+      "status": 200,
+      "model": "dto.SystemInfo",
+      "case": "System info with var.ini safe mode and invalid config boot health flags",
+      "semantics": [
+        "object",
+        "omitted"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "system-boot-health.json",
+      "sha256": "380ae327f2c104607e50393af63bb1204868b4adf0bea52aff0bcfc1929668a5"
+    },
+    {
+      "id": "system-boot-health-omitted",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/system",
+      "status": 200,
+      "model": "dto.SystemInfo",
+      "case": "System info omitting nullable boot/config health fields when var.ini keys are unavailable",
+      "semantics": [
+        "object",
+        "omitted"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "system-boot-health-omitted.json",
+      "sha256": "d2907ffee79b11618c7b102bb3f198197c47b1e37d2998d0d62fc8ec757e56b4"
     },
     {
       "id": "ups-empty",
