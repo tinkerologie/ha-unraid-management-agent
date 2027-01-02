@@ -62,6 +62,9 @@
       "array_usage": {
         "default": "mdi:harddisk"
       },
+      "assignable_disks": {
+        "default": "mdi:harddisk-plus"
+      },
       "parity_progress": {
         "default": "mdi:sync"
       },
@@ -815,6 +818,7 @@
     "parity_check_start": "mdi:play-circle",
     "parity_check_stop": "mdi:stop-circle",
     "parity_check_pause": "mdi:pause-circle",
-    "parity_check_resume": "mdi:play-circle"
+    "parity_check_resume": "mdi:play-circle",
+    "backup_flash_drive": "mdi:usb-flash-drive"
   }
 }

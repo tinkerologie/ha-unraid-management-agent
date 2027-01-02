@@ -814,6 +814,108 @@ class SMARTAttribute(BaseModel):
     model_config = ConfigDict(frozen=True, extra="allow")
 
 
+class DiskPartition(BaseModel):
+    """Single kernel-reported disk partition (from lsblk -J)."""
+
+    name: str | None = Field(None, description="Partition device name (e.g., sdb1)")
+    fs_type: str | None = Field(
+        None,
+        description="Filesystem type (omitted for raw or unformatted partitions)",
+    )
+    size_bytes: CoercedInt = Field(None, description="Partition size in bytes")
+    part_label: str | None = Field(None, description="Partition label")
+    part_type: str | None = Field(None, description="Partition type GUID or code")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class AssignableDisk(BaseModel):
+    """Physical drive from Unraid's native devs.ini eligible for array/pool assignment."""
+
+    id: str | None = Field(None, description="Unique Unraid drive ID (model + serial)")
+    name: str | None = Field(None, description="Unraid devs.ini slot name (e.g., dev1)")
+    device: str | None = Field(None, description="Kernel block device name (e.g., sde)")
+    model: str | None = Field(None, description="Drive model string")
+    serial_number: str | None = Field(None, description="Drive serial number")
+    size_bytes: CoercedInt = Field(None, description="Drive capacity in bytes")
+    interface_type: str | None = Field(
+        None, description="Drive interface/transport type (e.g., sata, nvme, sas, usb)"
+    )
+    bytes_per_sector: CoercedInt = Field(
+        None, description="Logical sector size in bytes"
+    )
+    firmware_revision: str | None = Field(
+        None, description="Drive firmware revision from kernel"
+    )
+    partitions: list[DiskPartition] | None = Field(
+        None, description="Kernel-reported partitions on this drive"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class AssignableDiskList(BaseModel):
+    """Response envelope for GET /api/v1/disks/assignable."""
+
+    disks: list[AssignableDisk] = Field(
+        default_factory=list, description="Assignable physical drives from devs.ini"
+    )
+    count: CoercedInt = Field(None, description="Number of assignable drives")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_null_disks(cls, data: Any) -> Any:
+        """Normalize null disks slices from Go to empty lists."""
+        if isinstance(data, dict) and data.get("disks") is None:
+            data = dict(data)
+            data["disks"] = []
+        return data
+
+
+class ArraySlotAssignRequest(BaseModel):
+    """Request payload for PUT /api/v1/array/slots/{slot}."""
+
+    disk_id: str = Field(..., description="Assignable disk ID from live devs.ini")
+    force: bool = Field(
+        False, description="Allow replacing an already-occupied array slot"
+    )
+    allow_parity: bool = Field(
+        False, description="Required when modifying a parity or parity2 slot"
+    )
+
+    model_config = ConfigDict(frozen=True)
+
+
+class ArraySlotUnassignRequest(BaseModel):
+    """Optional request payload for DELETE /api/v1/array/slots/{slot}."""
+
+    allow_parity: bool = Field(
+        False, description="Required when clearing a parity or parity2 slot"
+    )
+
+    model_config = ConfigDict(frozen=True)
+
+
+class ArraySlotAssignmentResponse(BaseModel):
+    """Verified array slot state returned after PUT/DELETE /api/v1/array/slots/{slot}."""
+
+    slot: str | None = Field(None, description="Canonical Unraid array slot name")
+    idx: CoercedInt = Field(None, description="Unraid disks.ini numeric slot index")
+    role: str | None = Field(None, description="Slot role (e.g., data, parity)")
+    disk_id: str | None = Field(
+        None, description="Assigned disk ID (empty string when cleared)"
+    )
+    device: str | None = Field(
+        None, description="Kernel block device name (empty string when cleared)"
+    )
+    timestamp: str | None = Field(None, description="Verification timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
 class DiskInfo(BaseModel):
     """Disk information response."""
 
@@ -862,6 +964,20 @@ class DiskInfo(BaseModel):
     )
     smart_attributes: dict[str, SMARTAttribute] | None = Field(
         None, description="Enhanced SMART attributes"
+    )
+
+    # Kernel-only hardware and partition metadata (lsblk -J, zero spin-up)
+    firmware_revision: str | None = Field(
+        None, description="Disk firmware revision from kernel"
+    )
+    interface_type: str | None = Field(
+        None, description="Disk interface/transport type (e.g., sata, nvme, sas, usb)"
+    )
+    bytes_per_sector: CoercedInt = Field(
+        None, description="Logical sector size in bytes"
+    )
+    partitions: list[DiskPartition] | None = Field(
+        None, description="Kernel-reported disk partitions"
     )
 
     # Power information
@@ -3168,6 +3284,26 @@ class FlashDriveInfo(BaseModel):
         if percent is None:
             return True
         return percent < 90.0
+
+
+class FlashBackupResponse(BaseModel):
+    """Metadata returned by POST /api/v1/system/flash/backup."""
+
+    success: bool = Field(True, description="Whether the flash backup succeeded")
+    filename: str = Field(..., description="Generated ZIP archive filename")
+    path: str = Field(
+        ..., description="Full saved path of the ZIP archive on the server"
+    )
+    size_bytes: int = Field(..., description="Archive size in bytes")
+    sha256: str = Field(..., description="Hex-encoded SHA-256 checksum of the archive")
+    duration_ms: int = Field(
+        ..., description="Archive creation duration in milliseconds"
+    )
+    timestamp: str | None = Field(
+        None, description="ISO-8601 timestamp when the backup completed"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
 
 
 class SubsystemSelfTestStatus(BaseModel):

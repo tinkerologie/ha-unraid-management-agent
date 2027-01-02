@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from custom_components.unraid_management_agent.api.events import (
     CollectorStateChangeEvent,
     ContainerListUpdateEvent,
+    DiskListUpdateEvent,
     DockerNetworksUpdateEvent,
     NotificationsResponseEvent,
     NotificationUpdateEvent,
@@ -21,6 +22,7 @@ from custom_components.unraid_management_agent.api.events import (
 )
 from tests.producer_contract import assert_values, fixture
 from tests.test_producer_contract_rest import (
+    DISKS_METADATA,
     DOCKER_CONFIGURATION,
     DOCKER_NETWORKS,
     NOTIFICATIONS,
@@ -30,6 +32,7 @@ from tests.test_producer_contract_rest import (
 )
 
 EVENTS = {
+    "disks-metadata-event": (DiskListUpdateEvent, DISKS_METADATA),
     "docker-configuration-event": (
         ContainerListUpdateEvent,
         DOCKER_CONFIGURATION,

@@ -132,6 +132,7 @@ def mock_async_unraid_client() -> Generator[MagicMock]:
         client.get_system_info = AsyncMock(return_value=mock_system_info())
         client.get_array_status = AsyncMock(return_value=mock_array_status())
         client.list_disks = AsyncMock(return_value=mock_disks())
+        client.list_assignable_disks = AsyncMock(return_value=None)
         client.list_containers = AsyncMock(return_value=mock_containers())
         client.list_vms = AsyncMock(return_value=mock_vms())
         client.get_ups_info = AsyncMock(return_value=mock_ups_info())
@@ -198,6 +199,7 @@ def mock_async_unraid_client() -> Generator[MagicMock]:
         client.execute_user_script = AsyncMock(return_value=True)
         client.shutdown_system = AsyncMock(return_value=True)
         client.reboot_system = AsyncMock(return_value=True)
+        client.backup_flash_drive = AsyncMock(return_value=None)
 
         # Mock cleanup
         client.close = AsyncMock()

@@ -129,8 +129,9 @@ def test_all_actions_expose_the_same_server_selector():
     services = yaml.safe_load((root / "services.yaml").read_text())
     strings = json.loads((root / "strings.json").read_text())
     translated = json.loads((root / "translations" / "en.json").read_text())
-    assert len(services) >= 23
+    assert len(services) == 24
     assert "containers_update" in services
+    assert "backup_flash_drive" in services
     assert (
         services.keys() == strings["services"].keys() == translated["services"].keys()
     )

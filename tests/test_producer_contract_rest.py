@@ -7,8 +7,11 @@ from pydantic import ValidationError
 
 from custom_components.unraid_management_agent.api.exceptions import (
     UnraidAPIError,
+    UnraidConflictError,
     UnraidForbiddenError,
+    UnraidInsufficientStorageError,
     UnraidNotFoundError,
+    UnraidValidationError,
 )
 from tests.producer_contract import assert_values, fixture, request
 
@@ -88,6 +91,34 @@ NUT = {
     "statuses.0.battery_runtime_seconds": None,
     "statuses.0.realpower_watts": None,
 }
+DISKS_METADATA = {
+    "0.id": "WDC_WD160EDGZ-11B2DA0_PARITY0",
+    "0.name": "parity",
+    "0.firmware_revision": "85.00A85",
+    "0.interface_type": "sata",
+    "0.bytes_per_sector": 512,
+    "0.partitions.0.name": "sdb1",
+    "0.partitions.0.fs_type": None,
+    "0.partitions.0.size_bytes": 16000900611584,
+    "0.partitions.0.part_label": None,
+    "0.partitions.0.part_type": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+    "1.id": "Samsung_SSD_980_PRO_2TB_CACHE0",
+    "1.name": "cache",
+    "1.firmware_revision": "5B2QGXA7",
+    "1.interface_type": "nvme",
+    "1.bytes_per_sector": 4096,
+    "1.partitions.0.name": "nvme0n1p1",
+    "1.partitions.0.fs_type": "btrfs",
+    "1.partitions.0.size_bytes": 2000397885440,
+    "1.partitions.0.part_label": "cache_pool",
+    "1.partitions.0.part_type": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+    "2.name": "disk3",
+    "2.status": "DISK_NP",
+    "2.firmware_revision": None,
+    "2.interface_type": None,
+    "2.bytes_per_sector": None,
+    "2.partitions": None,
+}
 DOCKER_CONFIGURATION = {
     "0.id": "samplecapped",
     "0.name": "capped",
@@ -160,6 +191,45 @@ DOCKER_NETWORKS = {
 }
 
 REST = {
+    "disks-assignable": (
+        "list_assignable_disks",
+        (),
+        {
+            "count": 2,
+            "disks.0.id": "WDC_WD120EFBX-68B0EN0_WD-WMC4N0123456",
+            "disks.0.name": "dev1",
+            "disks.0.device": "sde",
+            "disks.0.model": "WDC WD120EFBX-68B0EN0",
+            "disks.0.serial_number": "WD-WMC4N0123456",
+            "disks.0.size_bytes": 12000138625024,
+            "disks.0.interface_type": "sata",
+            "disks.0.bytes_per_sector": 512,
+            "disks.0.firmware_revision": "83.00A83",
+            "disks.0.partitions.0.name": "sde1",
+            "disks.0.partitions.0.fs_type": None,
+            "disks.0.partitions.0.size_bytes": 12000137576448,
+            "disks.0.partitions.0.part_type": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+            "disks.1.id": "Samsung_SSD_980_PRO_2TB_S5GXNX0R999999",
+            "disks.1.name": "dev2",
+            "disks.1.device": "nvme1n1",
+            "disks.1.model": "Samsung SSD 980 PRO 2TB",
+            "disks.1.serial_number": "S5GXNX0R999999",
+            "disks.1.size_bytes": 2000398934016,
+            "disks.1.interface_type": "nvme",
+            "disks.1.bytes_per_sector": 4096,
+            "disks.1.firmware_revision": "5B2QGXA7",
+            "disks.1.partitions": None,
+        },
+    ),
+    "disks-assignable-empty": (
+        "list_assignable_disks",
+        (),
+        {
+            "count": 0,
+            "disks": [],
+        },
+    ),
+    "disks-metadata": ("list_disks", (), DISKS_METADATA),
     "docker-configuration": ("list_containers", (), DOCKER_CONFIGURATION),
     "docker-networks": ("list_docker_networks", (), DOCKER_NETWORKS),
     "array-degraded": (
@@ -178,6 +248,30 @@ REST = {
             "num_mounted_disks": 7,
             "num_unmountable_disks": 1,
             "fs_state": "Started",
+        },
+    ),
+    "array-slot-assign": (
+        "assign_array_slot",
+        ("disk1", "WDC_WD120EFBX-68B0EN0_ASSIGN1"),
+        {
+            "slot": "disk1",
+            "idx": 1,
+            "role": "data",
+            "disk_id": "WDC_WD120EFBX-68B0EN0_ASSIGN1",
+            "device": "sde",
+            "timestamp": "2026-01-01T00:00:00Z",
+        },
+    ),
+    "array-slot-unassign": (
+        "unassign_array_slot",
+        ("disk2",),
+        {
+            "slot": "disk2",
+            "idx": 2,
+            "role": "data",
+            "disk_id": "",
+            "device": "",
+            "timestamp": "2026-01-01T00:00:00Z",
         },
     ),
     "auth-me-legacy": (
@@ -302,6 +396,19 @@ REST = {
             "collectors.0.name": "disk",
             "collectors.0.required": False,
             "collectors.0.publish_count": 2,
+        },
+    ),
+    "flash-backup-create": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        {
+            "success": True,
+            "filename": "tower-v7-2-0-boot-backup-20260101-000000.zip",
+            "path": "/mnt/user/backups/flash/tower-v7-2-0-boot-backup-20260101-000000.zip",
+            "size_bytes": 177,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "duration_ms": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
         },
     ),
     "system-boot-health": (
@@ -470,12 +577,47 @@ REST = {
     ),
 }
 ERRORS = {
+    "array-slot-parity-conflict": (
+        "assign_array_slot",
+        ("parity2", "WDC_WD160EDGZ-11B2DA0_PARITY2"),
+        UnraidConflictError,
+        409,
+        'conflict: modifying parity slot "parity2" requires allow_parity=true',
+    ),
     "auth-rbac-forbidden": (
         "start_container",
         ("abc123def456",),
         UnraidForbiddenError,
         403,
         "Forbidden: insufficient token permissions",
+    ),
+    "disks-assignable-unavailable": (
+        "list_assignable_disks",
+        (),
+        UnraidAPIError,
+        503,
+        "Assignable disks source unavailable",
+    ),
+    "flash-backup-conflict": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        UnraidConflictError,
+        409,
+        "conflict: a flash backup is already in progress",
+    ),
+    "flash-backup-insufficient-storage": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        UnraidInsufficientStorageError,
+        507,
+        "insufficient storage: destination has 4096 bytes available",
+    ),
+    "flash-backup-invalid-destination": (
+        "backup_flash_drive",
+        ("/mnt/user/../../etc",),
+        UnraidValidationError,
+        400,
+        "invalid request: destination_dir must not contain path traversal segments",
     ),
     "network-services-error": (
         "get_network_services",
