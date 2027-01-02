@@ -70,6 +70,81 @@
       "sha256": "bd2e9db9fe5934a9b13287b1789d9958011e93b209464201ce073a87d31deefd"
     },
     {
+      "id": "auth-tokens-create",
+      "transport": "rest",
+      "method": "POST",
+      "path": "/api/v1/auth/tokens",
+      "status": 201,
+      "model": "dto.CreateTokenResponse",
+      "case": "Create a domain-scoped operator API token returning one-time plaintext secret and metadata",
+      "semantics": [
+        "object",
+        "list"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "auth-tokens-create.json",
+      "sha256": "27b046062b9ee105f4284225b2b9c0818e1bf208a0f64814a9101beb5385b15e",
+      "normalized_fields": [
+        "/token",
+        "/id",
+        "/prefix",
+        "/created_at"
+      ]
+    },
+    {
+      "id": "auth-tokens-list",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/auth/tokens",
+      "status": 200,
+      "model": "dto.TokenListResponse",
+      "case": "Admin listing of managed API token metadata with zero secret or hash exposure",
+      "semantics": [
+        "object",
+        "list",
+        "omitted"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "auth-tokens-list.json",
+      "sha256": "ee517fff006a6fab2283b9d33476db1d4273b28418344211a0764173328eb9b2"
+    },
+    {
+      "id": "auth-tokens-revoke",
+      "transport": "rest",
+      "method": "DELETE",
+      "path": "/api/v1/auth/tokens/tok_0000000000000002",
+      "status": 200,
+      "model": "dto.RevokeTokenResponse",
+      "case": "Admin revocation of a managed API token by ID",
+      "semantics": [
+        "object"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "auth-tokens-revoke.json",
+      "sha256": "223fe5c3530e473f616c056a7f03eb4ec0fee7aeab0732e2304f8b8fcf4fc450",
+      "normalized_fields": [
+        "/timestamp"
+      ]
+    },
+    {
+      "id": "auth-tokens-revoke-last-admin",
+      "transport": "rest",
+      "method": "DELETE",
+      "path": "/api/v1/auth/tokens/tok_0000000000000001",
+      "status": 409,
+      "model": "dto.Response",
+      "case": "Lockout guard rejects revoking the last active admin token when no legacy API_TOKEN is configured",
+      "semantics": [
+        "object"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "auth-tokens-revoke-last-admin.json",
+      "sha256": "d4a9a24349c1427bb7923f12bd7445c83e6ab5450837aef9f3210a1bbe2f1968",
+      "normalized_fields": [
+        "/timestamp"
+      ]
+    },
+    {
       "id": "capabilities",
       "transport": "rest",
       "method": "GET",
@@ -185,6 +260,98 @@
       "origin": "producer-reachable",
       "fixture": "hardware-usb.json",
       "sha256": "cd07f02c0747c3423417e18876649c32cc7de27b3323dfa8b674053e23dae436"
+    },
+    {
+      "id": "mover-active-no-progress",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/mover",
+      "status": 200,
+      "model": "dto.MoverStatus",
+      "case": "Active with progress unavailable",
+      "semantics": [
+        "object"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "mover-active-no-progress.json",
+      "sha256": "cdd3ac7c5d71db5fdd186e86ca39b3ac6fc15bf6d9bb7b4b154bbde05f889501"
+    },
+    {
+      "id": "mover-active-progress",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/mover",
+      "status": 200,
+      "model": "dto.MoverStatus",
+      "case": "Active with progress",
+      "semantics": [
+        "object"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "mover-active-progress.json",
+      "sha256": "ce64d757e1fce03558e802243999b7ebbb507f74ba616b0c7d0b82c448d0aa97"
+    },
+    {
+      "id": "mover-completed",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/mover",
+      "status": 200,
+      "model": "dto.MoverStatus",
+      "case": "Completed with legacy history",
+      "semantics": [
+        "object"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "mover-completed.json",
+      "sha256": "328ee3ccd670f8d9130f7d55cceaca457b54c51598a9635ef881c7cb1ea10629"
+    },
+    {
+      "id": "mover-empty",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/mover",
+      "status": 200,
+      "model": "dto.MoverStatus",
+      "case": "No cached Mover observation",
+      "semantics": [
+        "null"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "mover-empty.json",
+      "sha256": "2b77522d2caad38abd5102a4a995c227d2f775fb56246b69afe409ef5568a909",
+      "normalized_fields": [
+        "/timestamp"
+      ]
+    },
+    {
+      "id": "mover-event",
+      "transport": "websocket",
+      "event": "mover_update",
+      "envelope": "dto.WSEvent",
+      "model": "*dto.MoverStatus",
+      "case": "Native progress event",
+      "semantics": [
+        "object"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "mover-event.json",
+      "sha256": "a8846d5662cbef13986f9df2174d238356223b541d79b5f5415ba2691341146d"
+    },
+    {
+      "id": "mover-idle",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/mover",
+      "status": 200,
+      "model": "dto.MoverStatus",
+      "case": "Idle with no live progress",
+      "semantics": [
+        "object"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "mover-idle.json",
+      "sha256": "260d4ea4fdc44d76344e5b5bc5f3ecd01d392e1a0f342fe5561e69a3bd7fe54a"
     },
     {
       "id": "network-services",
@@ -399,6 +566,115 @@
       "sha256": "2668b4a861eefdaf5ac8c727b8123c8fe5946bc3e1b9924ec450e42a7f6b499a"
     },
     {
+      "id": "settings-ssh",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/settings/ssh",
+      "status": 200,
+      "model": "dto.SSHSettings",
+      "case": "Persistent SSH configuration and live sshd daemon status",
+      "semantics": [
+        "object"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "settings-ssh.json",
+      "sha256": "8f70baa6e44628cf38213ed3085035b07b6ef632486efceb0fbe0fcb6823f00f"
+    },
+    {
+      "id": "settings-ssh-update",
+      "transport": "rest",
+      "method": "PUT",
+      "path": "/api/v1/settings/ssh",
+      "status": 200,
+      "model": "dto.SSHSettings",
+      "case": "Partial persistent SSH port update via emhttpd",
+      "semantics": [
+        "object"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "settings-ssh-update.json",
+      "sha256": "9123fe02145a5c7530d3b6602b4fc8b5a0f3a0a3fa258473d0022fe97b8bf54d"
+    },
+    {
+      "id": "settings-time",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/settings/time",
+      "status": 200,
+      "model": "dto.SystemTime",
+      "case": "Current UTC time, configured timezone, NTP status, and 4-slot NTP servers",
+      "semantics": [
+        "object",
+        "list"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "settings-time.json",
+      "sha256": "52ff230d20c4b9b324255a3079b57d2dc79b6565fa670d276d56741b3e14377a"
+    },
+    {
+      "id": "settings-time-update",
+      "transport": "rest",
+      "method": "PUT",
+      "path": "/api/v1/settings/time",
+      "status": 200,
+      "model": "dto.SystemTime",
+      "case": "Partial persistent system time and NTP update via emhttpd",
+      "semantics": [
+        "object",
+        "list"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "settings-time-update.json",
+      "sha256": "2f2bb0b7e618706bdfd1054f27d25351cda3c7aaa57f407470ad9dc8f15ca524"
+    },
+    {
+      "id": "settings-timezones",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/settings/timezones",
+      "status": 200,
+      "model": "dto.TimezoneList",
+      "case": "Selectable Unraid timezones parsed from timezones.key",
+      "semantics": [
+        "object",
+        "list"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "settings-timezones.json",
+      "sha256": "5fddc1bbd1e33d6f5f8c32a2f7ae34ba664f5e9f495779c0503f17e2a75aa9d3"
+    },
+    {
+      "id": "settings-ups",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/settings/ups",
+      "status": 200,
+      "model": "dto.UPSConfig",
+      "case": "Merged built-in apcupsd UPS configuration and live daemon status",
+      "semantics": [
+        "object"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "settings-ups.json",
+      "sha256": "4ff29580d134ea518ca7dd34eec75b02734102485d78740cb9ba71a10ac67c02"
+    },
+    {
+      "id": "settings-ups-update",
+      "transport": "rest",
+      "method": "PUT",
+      "path": "/api/v1/settings/ups",
+      "status": 200,
+      "model": "dto.UPSConfig",
+      "case": "Partial persistent apcupsd UPS configuration update clearing capacity override",
+      "semantics": [
+        "object",
+        "null"
+      ],
+      "origin": "producer-reachable",
+      "fixture": "settings-ups-update.json",
+      "sha256": "2a364a97ddff5daec04fe0b1f246783f9b42cb12e37559eec13febe87ef8afe3"
+    },
+    {
       "id": "shares-empty",
       "transport": "rest",
       "method": "GET",
@@ -608,6 +884,39 @@
       "origin": "producer-reachable",
       "fixture": "ups-measurements.json",
       "sha256": "0e036aff24dda21833c5d0c0dee8dbe9ed9890fd9822501ff29099b2970d68ba"
+    },
+    {
+      "id": "vm-icons",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/vm",
+      "status": 200,
+      "model": "[]dto.VMInfo",
+      "case": "Local resource icon and no icon",
+      "semantics": [
+        "list",
+        "zero",
+        "omitted"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "vm-icons.json",
+      "sha256": "fc652eef1a745ffa7d999a361f22c427a5b5630b4e6e872884572829963c059d"
+    },
+    {
+      "id": "vm-icons-event",
+      "transport": "websocket",
+      "event": "vm_list_update",
+      "envelope": "dto.WSEvent",
+      "model": "[]*dto.VMInfo",
+      "case": "VM list update with resource icons",
+      "semantics": [
+        "list",
+        "zero",
+        "omitted"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "vm-icons-event.json",
+      "sha256": "2301adbd0cb8efb8aa4cf520279c94b302a4bb9dca61c3d89c247dae39e70c53"
     },
     {
       "id": "zfs-pool",
