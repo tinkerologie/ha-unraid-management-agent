@@ -814,6 +814,108 @@ class SMARTAttribute(BaseModel):
     model_config = ConfigDict(frozen=True, extra="allow")
 
 
+class DiskPartition(BaseModel):
+    """Single kernel-reported disk partition (from lsblk -J)."""
+
+    name: str | None = Field(None, description="Partition device name (e.g., sdb1)")
+    fs_type: str | None = Field(
+        None,
+        description="Filesystem type (omitted for raw or unformatted partitions)",
+    )
+    size_bytes: CoercedInt = Field(None, description="Partition size in bytes")
+    part_label: str | None = Field(None, description="Partition label")
+    part_type: str | None = Field(None, description="Partition type GUID or code")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class AssignableDisk(BaseModel):
+    """Physical drive from Unraid's native devs.ini eligible for array/pool assignment."""
+
+    id: str | None = Field(None, description="Unique Unraid drive ID (model + serial)")
+    name: str | None = Field(None, description="Unraid devs.ini slot name (e.g., dev1)")
+    device: str | None = Field(None, description="Kernel block device name (e.g., sde)")
+    model: str | None = Field(None, description="Drive model string")
+    serial_number: str | None = Field(None, description="Drive serial number")
+    size_bytes: CoercedInt = Field(None, description="Drive capacity in bytes")
+    interface_type: str | None = Field(
+        None, description="Drive interface/transport type (e.g., sata, nvme, sas, usb)"
+    )
+    bytes_per_sector: CoercedInt = Field(
+        None, description="Logical sector size in bytes"
+    )
+    firmware_revision: str | None = Field(
+        None, description="Drive firmware revision from kernel"
+    )
+    partitions: list[DiskPartition] | None = Field(
+        None, description="Kernel-reported partitions on this drive"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class AssignableDiskList(BaseModel):
+    """Response envelope for GET /api/v1/disks/assignable."""
+
+    disks: list[AssignableDisk] = Field(
+        default_factory=list, description="Assignable physical drives from devs.ini"
+    )
+    count: CoercedInt = Field(None, description="Number of assignable drives")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_null_disks(cls, data: Any) -> Any:
+        """Normalize null disks slices from Go to empty lists."""
+        if isinstance(data, dict) and data.get("disks") is None:
+            data = dict(data)
+            data["disks"] = []
+        return data
+
+
+class ArraySlotAssignRequest(BaseModel):
+    """Request payload for PUT /api/v1/array/slots/{slot}."""
+
+    disk_id: str = Field(..., description="Assignable disk ID from live devs.ini")
+    force: bool = Field(
+        False, description="Allow replacing an already-occupied array slot"
+    )
+    allow_parity: bool = Field(
+        False, description="Required when modifying a parity or parity2 slot"
+    )
+
+    model_config = ConfigDict(frozen=True)
+
+
+class ArraySlotUnassignRequest(BaseModel):
+    """Optional request payload for DELETE /api/v1/array/slots/{slot}."""
+
+    allow_parity: bool = Field(
+        False, description="Required when clearing a parity or parity2 slot"
+    )
+
+    model_config = ConfigDict(frozen=True)
+
+
+class ArraySlotAssignmentResponse(BaseModel):
+    """Verified array slot state returned after PUT/DELETE /api/v1/array/slots/{slot}."""
+
+    slot: str | None = Field(None, description="Canonical Unraid array slot name")
+    idx: CoercedInt = Field(None, description="Unraid disks.ini numeric slot index")
+    role: str | None = Field(None, description="Slot role (e.g., data, parity)")
+    disk_id: str | None = Field(
+        None, description="Assigned disk ID (empty string when cleared)"
+    )
+    device: str | None = Field(
+        None, description="Kernel block device name (empty string when cleared)"
+    )
+    timestamp: str | None = Field(None, description="Verification timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
 class DiskInfo(BaseModel):
     """Disk information response."""
 
@@ -862,6 +964,20 @@ class DiskInfo(BaseModel):
     )
     smart_attributes: dict[str, SMARTAttribute] | None = Field(
         None, description="Enhanced SMART attributes"
+    )
+
+    # Kernel-only hardware and partition metadata (lsblk -J, zero spin-up)
+    firmware_revision: str | None = Field(
+        None, description="Disk firmware revision from kernel"
+    )
+    interface_type: str | None = Field(
+        None, description="Disk interface/transport type (e.g., sata, nvme, sas, usb)"
+    )
+    bytes_per_sector: CoercedInt = Field(
+        None, description="Logical sector size in bytes"
+    )
+    partitions: list[DiskPartition] | None = Field(
+        None, description="Kernel-reported disk partitions"
     )
 
     # Power information
@@ -2192,9 +2308,17 @@ class UserScriptExecuteResponse(BaseModel):
     """User script execution response."""
 
     success: bool = Field(..., description="Whether execution succeeded")
+    script_name: str | None = Field(None, description="Executed script name")
+    args: list[str] | None = Field(
+        None, description="Positional arguments passed to the script"
+    )
     message: str | None = Field(None, description="Response message")
+    pid: int | None = Field(
+        None, description="Process ID when started in the background"
+    )
     output: str | None = Field(None, description="Script output")
     exit_code: int | None = Field(None, description="Script exit code")
+    error: str | None = Field(None, description="Error message if execution failed")
     timestamp: str | None = Field(None, description="Execution timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
@@ -2928,6 +3052,27 @@ class MoverSettings(BaseModel):
     current_throughput_mbs: CoercedFloat = Field(
         None, description="Current mover throughput in MB/s"
     )
+    progress_total_bytes: CoercedInt = Field(
+        None, description="Total bytes to move in the current run"
+    )
+    progress_remaining_bytes: CoercedInt = Field(
+        None, description="Remaining bytes to move in the current run"
+    )
+    progress_moved_bytes: CoercedInt = Field(
+        None, description="Bytes moved so far in the current run"
+    )
+    progress_percent: CoercedFloat = Field(
+        None, description="Live mover progress percentage (0-100)"
+    )
+    throughput_bytes_per_second: CoercedInt = Field(
+        None, description="Current mover throughput in bytes/second"
+    )
+    eta_seconds: CoercedInt = Field(
+        None, description="Estimated seconds remaining for the current run"
+    )
+    status_source: str | None = Field(
+        None, description="Mover activity source (native or legacy)"
+    )
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
@@ -3031,6 +3176,26 @@ class FlashDriveInfo(BaseModel):
         if percent is None:
             return True
         return percent < 90.0
+
+
+class FlashBackupResponse(BaseModel):
+    """Metadata returned by POST /api/v1/system/flash/backup."""
+
+    success: bool = Field(True, description="Whether the flash backup succeeded")
+    filename: str = Field(..., description="Generated ZIP archive filename")
+    path: str = Field(
+        ..., description="Full saved path of the ZIP archive on the server"
+    )
+    size_bytes: int = Field(..., description="Archive size in bytes")
+    sha256: str = Field(..., description="Hex-encoded SHA-256 checksum of the archive")
+    duration_ms: int = Field(
+        ..., description="Archive creation duration in milliseconds"
+    )
+    timestamp: str | None = Field(
+        None, description="ISO-8601 timestamp when the backup completed"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
 
 
 class SubsystemSelfTestStatus(BaseModel):
@@ -3346,6 +3511,14 @@ class ProcessList(BaseModel):
 
     processes: list[ProcessInfo] | None = Field(None, description="Running processes")
     total_count: int | None = Field(None, description="Total number of processes")
+    offset: int | None = Field(None, description="Pagination offset")
+    limit: int | None = Field(None, description="Maximum number of processes returned")
+    has_more: bool | None = Field(
+        None, description="Whether additional matching processes exist"
+    )
+    compact: bool | None = Field(
+        None, description="Whether compact field projection was used"
+    )
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
@@ -4556,3 +4729,204 @@ class AuthMeResponse(BaseModel):
         if isinstance(data, dict) and data.get("domains") is None:
             return {**data, "domains": []}
         return data
+
+
+class SystemTimeSettings(BaseModel):
+    """System time, timezone, and NTP synchronization settings (/settings/time)."""
+
+    current_time: str | None = Field(
+        None, description="Current server time in UTC RFC 3339 format"
+    )
+    time_zone: str | None = Field(
+        None, description="Configured Unraid timezone (IANA identifier or 'custom')"
+    )
+    use_ntp: bool | None = Field(
+        None, description="Whether NTP synchronization is enabled"
+    )
+    ntp_running: bool | None = Field(
+        None, description="Whether ntpd or chronyd is currently running"
+    )
+    ntp_servers: list[str] = Field(
+        default_factory=list,
+        description="Configured NTP servers (4 positional slots; '' for unused slots)",
+    )
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_ntp_servers(cls, data: Any) -> Any:
+        """Normalize explicit null ntp_servers to an empty list."""
+        if isinstance(data, dict) and data.get("ntp_servers") is None:
+            return {**data, "ntp_servers": []}
+        return data
+
+
+class TimezoneOption(BaseModel):
+    """Selectable Unraid timezone option from timezones.key."""
+
+    value: str = Field(..., description="IANA timezone identifier")
+    label: str = Field(..., description="Human-readable display label")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class TimezoneList(BaseModel):
+    """List of selectable Unraid timezones (/settings/timezones)."""
+
+    timezones: list[TimezoneOption] = Field(
+        default_factory=list, description="Selectable Unraid timezones"
+    )
+    count: int | None = Field(None, description="Number of selectable timezones")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_timezones(cls, data: Any) -> Any:
+        """Normalize explicit null timezones to an empty list."""
+        if isinstance(data, dict) and data.get("timezones") is None:
+            return {**data, "timezones": []}
+        return data
+
+
+class SSHSettings(BaseModel):
+    """Persistent SSH configuration and live sshd daemon status (/settings/ssh)."""
+
+    enabled: bool | None = Field(
+        None, description="Whether SSH is persistently enabled"
+    )
+    running: bool | None = Field(None, description="Whether sshd is currently running")
+    port: int | None = Field(None, description="Configured SSH listening port")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class UPSConfig(BaseModel):
+    """Built-in Unraid apcupsd UPS configuration and live status (/settings/ups)."""
+
+    enabled: bool | None = Field(
+        None, description="Whether apcupsd is persistently enabled"
+    )
+    running: bool | None = Field(
+        None, description="Whether apcupsd daemon is currently running"
+    )
+    ups_cable: str | None = Field(None, description="UPS cable type")
+    custom_ups_cable: str | None = Field(
+        None, description="Custom cable identifier when ups_cable is 'custom'"
+    )
+    ups_type: str | None = Field(None, description="UPS protocol/driver type")
+    device: str | None = Field(
+        None, description="UPS device path or network target (credentials masked)"
+    )
+    override_ups_capacity: int | None = Field(
+        None,
+        description="Manual nominal UPS capacity override in watts (null if unset)",
+    )
+    battery_level: int | None = Field(
+        None, description="Battery charge percentage threshold to initiate shutdown"
+    )
+    minutes: int | None = Field(
+        None, description="Remaining runtime minutes threshold to initiate shutdown"
+    )
+    timeout: int | None = Field(
+        None, description="Seconds on battery before shutdown (0 = disabled)"
+    )
+    kill_ups: bool | None = Field(
+        None, description="Whether to turn off UPS after server shutdown"
+    )
+    nis_ip: str | None = Field(
+        None, description="Read-only NIS listen IP from apcupsd.conf"
+    )
+    net_server: str | None = Field(
+        None, description="Read-only NIS network server setting from apcupsd.conf"
+    )
+    ups_name: str | None = Field(
+        None, description="Read-only UPS name from apcupsd.conf"
+    )
+    model_name: str | None = Field(
+        None, description="Read-only UPS model name from apcupsd configuration"
+    )
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class TokenInfo(BaseModel):
+    """Safe metadata for a managed API token (never includes secret or hash)."""
+
+    id: str = Field(..., description="Managed token identifier")
+    name: str = Field(..., description="Managed token display name")
+    prefix: str = Field(..., description="Non-secret token prefix")
+    role: str = Field(
+        ..., description="Authorization role (read_only, operator, or admin)"
+    )
+    domains: list[str] = Field(
+        default_factory=list,
+        description="Allowed control domains when role is operator",
+    )
+    created_at: str | None = Field(
+        None, description="Token creation timestamp (RFC 3339)"
+    )
+    expires_at: str | None = Field(
+        None, description="Optional token expiration timestamp (RFC 3339)"
+    )
+    last_used_at: str | None = Field(
+        None, description="Last time the token was used (RFC 3339)"
+    )
+    revoked: bool = Field(False, description="Whether the token has been revoked")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_domains(cls, data: Any) -> Any:
+        """Normalize explicit null domains to an empty list."""
+        if isinstance(data, dict) and data.get("domains") is None:
+            return {**data, "domains": []}
+        return data
+
+
+class TokenListResponse(BaseModel):
+    """Managed API token metadata list returned by GET /api/v1/auth/tokens."""
+
+    tokens: list[TokenInfo] = Field(
+        default_factory=list, description="Managed API token metadata list"
+    )
+    legacy_api_token_configured: bool = Field(
+        False, description="Whether the legacy global API_TOKEN is configured"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_tokens(cls, data: Any) -> Any:
+        """Normalize explicit null tokens to an empty list."""
+        if isinstance(data, dict) and data.get("tokens") is None:
+            return {**data, "tokens": []}
+        return data
+
+
+class CreateTokenResponse(TokenInfo):
+    """201 Created response for POST /api/v1/auth/tokens with one-time secret."""
+
+    token: str = Field(
+        ...,
+        repr=False,
+        description="One-time plaintext uma_ API token secret",
+    )
+
+
+class RevokeTokenResponse(BaseModel):
+    """Response for DELETE /api/v1/auth/tokens/{id}."""
+
+    success: bool = Field(..., description="Whether revocation succeeded")
+    message: str | None = Field(None, description="Result message")
+    token: TokenInfo = Field(..., description="Revoked token metadata")
+    timestamp: str | None = Field(None, description="Operation timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")

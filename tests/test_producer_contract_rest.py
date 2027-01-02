@@ -7,8 +7,11 @@ from pydantic import ValidationError
 
 from custom_components.unraid_management_agent.api.exceptions import (
     UnraidAPIError,
+    UnraidConflictError,
     UnraidForbiddenError,
+    UnraidInsufficientStorageError,
     UnraidNotFoundError,
+    UnraidValidationError,
 )
 from tests.producer_contract import assert_values, fixture, request
 
@@ -88,8 +91,87 @@ NUT = {
     "statuses.0.battery_runtime_seconds": None,
     "statuses.0.realpower_watts": None,
 }
+DISKS_METADATA = {
+    "0.id": "WDC_WD160EDGZ-11B2DA0_PARITY0",
+    "0.name": "parity",
+    "0.firmware_revision": "85.00A85",
+    "0.interface_type": "sata",
+    "0.bytes_per_sector": 512,
+    "0.partitions.0.name": "sdb1",
+    "0.partitions.0.fs_type": None,
+    "0.partitions.0.size_bytes": 16000900611584,
+    "0.partitions.0.part_label": None,
+    "0.partitions.0.part_type": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+    "1.id": "Samsung_SSD_980_PRO_2TB_CACHE0",
+    "1.name": "cache",
+    "1.firmware_revision": "5B2QGXA7",
+    "1.interface_type": "nvme",
+    "1.bytes_per_sector": 4096,
+    "1.partitions.0.name": "nvme0n1p1",
+    "1.partitions.0.fs_type": "btrfs",
+    "1.partitions.0.size_bytes": 2000397885440,
+    "1.partitions.0.part_label": "cache_pool",
+    "1.partitions.0.part_type": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+    "2.name": "disk3",
+    "2.status": "DISK_NP",
+    "2.firmware_revision": None,
+    "2.interface_type": None,
+    "2.bytes_per_sector": None,
+    "2.partitions": None,
+}
+VM_ICONS = {
+    "0.id": "sample-vm-icon",
+    "0.name": "Windows 11",
+    "0.state": "running",
+    "0.has_local_icon": True,
+    "0.icon_hash": "c0ffee00c0ffee00",
+    "1.id": "sample-vm-plain",
+    "1.name": "Appliance",
+    "1.state": "shut off",
+    "1.has_local_icon": False,
+    "1.icon_hash": None,
+}
 
 REST = {
+    "disks-assignable": (
+        "list_assignable_disks",
+        (),
+        {
+            "count": 2,
+            "disks.0.id": "WDC_WD120EFBX-68B0EN0_WD-WMC4N0123456",
+            "disks.0.name": "dev1",
+            "disks.0.device": "sde",
+            "disks.0.model": "WDC WD120EFBX-68B0EN0",
+            "disks.0.serial_number": "WD-WMC4N0123456",
+            "disks.0.size_bytes": 12000138625024,
+            "disks.0.interface_type": "sata",
+            "disks.0.bytes_per_sector": 512,
+            "disks.0.firmware_revision": "83.00A83",
+            "disks.0.partitions.0.name": "sde1",
+            "disks.0.partitions.0.fs_type": None,
+            "disks.0.partitions.0.size_bytes": 12000137576448,
+            "disks.0.partitions.0.part_type": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+            "disks.1.id": "Samsung_SSD_980_PRO_2TB_S5GXNX0R999999",
+            "disks.1.name": "dev2",
+            "disks.1.device": "nvme1n1",
+            "disks.1.model": "Samsung SSD 980 PRO 2TB",
+            "disks.1.serial_number": "S5GXNX0R999999",
+            "disks.1.size_bytes": 2000398934016,
+            "disks.1.interface_type": "nvme",
+            "disks.1.bytes_per_sector": 4096,
+            "disks.1.firmware_revision": "5B2QGXA7",
+            "disks.1.partitions": None,
+        },
+    ),
+    "disks-assignable-empty": (
+        "list_assignable_disks",
+        (),
+        {
+            "count": 0,
+            "disks": [],
+        },
+    ),
+    "disks-metadata": ("list_disks", (), DISKS_METADATA),
     "array-degraded": (
         "get_array_status",
         (),
@@ -106,6 +188,30 @@ REST = {
             "num_mounted_disks": 7,
             "num_unmountable_disks": 1,
             "fs_state": "Started",
+        },
+    ),
+    "array-slot-assign": (
+        "assign_array_slot",
+        ("disk1", "WDC_WD120EFBX-68B0EN0_ASSIGN1"),
+        {
+            "slot": "disk1",
+            "idx": 1,
+            "role": "data",
+            "disk_id": "WDC_WD120EFBX-68B0EN0_ASSIGN1",
+            "device": "sde",
+            "timestamp": "2026-01-01T00:00:00Z",
+        },
+    ),
+    "array-slot-unassign": (
+        "unassign_array_slot",
+        ("disk2",),
+        {
+            "slot": "disk2",
+            "idx": 2,
+            "role": "data",
+            "disk_id": "",
+            "device": "",
+            "timestamp": "2026-01-01T00:00:00Z",
         },
     ),
     "auth-me-legacy": (
@@ -230,6 +336,19 @@ REST = {
             "collectors.0.name": "disk",
             "collectors.0.required": False,
             "collectors.0.publish_count": 2,
+        },
+    ),
+    "flash-backup-create": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        {
+            "success": True,
+            "filename": "tower-v7-2-0-boot-backup-20260101-000000.zip",
+            "path": "/mnt/user/backups/flash/tower-v7-2-0-boot-backup-20260101-000000.zip",
+            "size_bytes": 177,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "duration_ms": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
         },
     ),
     "system-boot-health": (
@@ -430,8 +549,254 @@ REST = {
             "update_count": 0,
         },
     ),
+    "auth-tokens-list": (
+        "list_auth_tokens",
+        (),
+        {
+            "legacy_api_token_configured": True,
+            "tokens.0.id": "tok_0000000000000001",
+            "tokens.0.name": "admin-cli",
+            "tokens.0.prefix": "uma_contract",
+            "tokens.0.role": "admin",
+            "tokens.0.domains": [],
+            "tokens.0.revoked": False,
+            "tokens.1.id": "tok_0000000000000002",
+            "tokens.1.name": "home-assistant",
+            "tokens.1.role": "operator",
+            "tokens.1.domains": ["docker", "vm"],
+            "tokens.1.expires_at": "2099-01-01T00:00:00Z",
+            "tokens.1.last_used_at": "2026-01-01T00:00:00Z",
+            "tokens.1.revoked": False,
+            "tokens.2.id": "tok_0000000000000003",
+            "tokens.2.name": "grafana",
+            "tokens.2.role": "read_only",
+            "tokens.2.domains": [],
+            "tokens.2.revoked": False,
+        },
+    ),
+    "auth-tokens-create": (
+        "create_auth_token",
+        ("automation-docker", "operator"),
+        {
+            "token": "uma_0000000000000000000000000000000000000000000",
+            "id": "tok_0000000000000004",
+            "name": "automation-docker",
+            "prefix": "uma_00000000",
+            "role": "operator",
+            "domains": ["docker", "vm"],
+            "created_at": "2026-01-01T00:00:00Z",
+            "expires_at": "2099-01-01T00:00:00Z",
+            "revoked": False,
+        },
+        {"domains": ["docker", "vm"], "expires_at": "2099-01-01T00:00:00Z"},
+        {
+            "name": "automation-docker",
+            "role": "operator",
+            "domains": ["docker", "vm"],
+            "expires_at": "2099-01-01T00:00:00Z",
+        },
+    ),
+    "auth-tokens-revoke": (
+        "revoke_auth_token",
+        ("tok_0000000000000002",),
+        {
+            "success": True,
+            "message": "API token revoked successfully",
+            "token.id": "tok_0000000000000002",
+            "token.name": "home-assistant",
+            "token.role": "operator",
+            "token.domains": ["docker", "vm"],
+            "token.revoked": True,
+        },
+    ),
+    "mover-active-no-progress": (
+        "get_mover_settings",
+        (),
+        {
+            "active": True,
+            "current_throughput_mbs": 0,
+            "progress_total_bytes": None,
+            "progress_remaining_bytes": None,
+            "progress_moved_bytes": None,
+            "progress_percent": None,
+            "throughput_bytes_per_second": None,
+            "eta_seconds": None,
+            "status_source": "native",
+        },
+    ),
+    "mover-active-progress": (
+        "get_mover_settings",
+        (),
+        {
+            "active": True,
+            "current_throughput_mbs": 2.5,
+            "progress_total_bytes": 20000000,
+            "progress_remaining_bytes": 5000000,
+            "progress_moved_bytes": 15000000,
+            "progress_percent": 75,
+            "throughput_bytes_per_second": 2500000,
+            "eta_seconds": 2,
+            "status_source": "native",
+        },
+    ),
+    "mover-completed": (
+        "get_mover_settings",
+        (),
+        {
+            "active": False,
+            "last_run_finish": "2026-01-02T03:04:05Z",
+            "last_run_files_moved": 12,
+            "last_run_bytes_moved": 20000000,
+            "progress_percent": None,
+            "status_source": "native",
+        },
+    ),
+    "mover-empty": (
+        "get_mover_settings",
+        (),
+        {
+            "active": False,
+            "last_run_files_moved": 0,
+            "progress_total_bytes": None,
+            "progress_percent": None,
+            "status_source": None,
+        },
+    ),
+    "mover-idle": (
+        "get_mover_settings",
+        (),
+        {
+            "active": False,
+            "progress_total_bytes": None,
+            "progress_percent": None,
+            "status_source": "native",
+        },
+    ),
+    "settings-ssh": (
+        "get_ssh_settings",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "port": 22,
+            "timestamp": "2026-01-01T00:00:00Z",
+        },
+    ),
+    "settings-ssh-update": (
+        "update_ssh_settings",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "port": 2222,
+            "timestamp": "2026-01-01T00:00:00Z",
+        },
+        {"port": 2222},
+        {"port": 2222},
+    ),
+    "settings-time": (
+        "get_system_time",
+        (),
+        {
+            "current_time": "2026-01-01T00:00:00Z",
+            "time_zone": "UTC",
+            "use_ntp": True,
+            "ntp_running": True,
+            "ntp_servers": ["pool.ntp.org", "", "", ""],
+        },
+    ),
+    "settings-time-update": (
+        "update_system_time",
+        (),
+        {
+            "current_time": "2026-01-01T00:00:00Z",
+            "time_zone": "America/New_York",
+            "use_ntp": True,
+            "ntp_running": True,
+            "ntp_servers": ["time1.google.com", "time2.google.com", "", ""],
+        },
+        {
+            "time_zone": "America/New_York",
+            "use_ntp": True,
+            "ntp_servers": ["time1.google.com", "time2.google.com", "", ""],
+        },
+        {
+            "time_zone": "America/New_York",
+            "use_ntp": True,
+            "ntp_servers": ["time1.google.com", "time2.google.com", "", ""],
+        },
+    ),
+    "settings-timezones": (
+        "list_timezones",
+        (),
+        {
+            "count": 2,
+            "timezones.0.value": "UTC",
+            "timezones.0.label": "(UTC+00:00) Coordinated Universal Time",
+            "timezones.1.value": "America/New_York",
+            "timezones.1.label": "(UTC-05:00) Eastern Time (US & Canada)",
+        },
+    ),
+    "settings-ups": (
+        "get_ups_config",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "ups_cable": "usb",
+            "custom_ups_cable": "",
+            "ups_type": "usb",
+            "device": "",
+            "override_ups_capacity": 1000,
+            "battery_level": 10,
+            "minutes": 10,
+            "timeout": 0,
+            "kill_ups": False,
+            "nis_ip": "127.0.0.1",
+            "net_server": "on",
+            "ups_name": "LabUPS",
+            "model_name": "APC Back-UPS 1500",
+        },
+    ),
+    "settings-ups-update": (
+        "update_ups_config",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "ups_cable": "usb",
+            "ups_type": "usb",
+            "override_ups_capacity": None,
+            "battery_level": 20,
+            "minutes": 15,
+            "timeout": 0,
+            "kill_ups": True,
+            "ups_name": "LabUPS",
+            "model_name": "APC Back-UPS 1500",
+        },
+        {
+            "override_ups_capacity": None,
+            "battery_level": 20,
+            "minutes": 15,
+            "kill_ups": True,
+        },
+        {
+            "override_ups_capacity": None,
+            "battery_level": 20,
+            "minutes": 15,
+            "kill_ups": True,
+        },
+    ),
+    "vm-icons": ("list_vms", (), VM_ICONS),
 }
 ERRORS = {
+    "array-slot-parity-conflict": (
+        "assign_array_slot",
+        ("parity2", "WDC_WD160EDGZ-11B2DA0_PARITY2"),
+        UnraidConflictError,
+        409,
+        'conflict: modifying parity slot "parity2" requires allow_parity=true',
+    ),
     "auth-rbac-forbidden": (
         "start_container",
         ("abc123def456",),
@@ -439,6 +804,41 @@ ERRORS = {
         403,
         "Forbidden: insufficient token permissions",
         "UNKNOWN_ERROR",
+    ),
+    "auth-tokens-revoke-last-admin": (
+        "revoke_auth_token",
+        ("tok_0000000000000001",),
+        UnraidConflictError,
+        409,
+        "cannot revoke the last active admin token when no legacy API_TOKEN is configured",
+    ),
+    "disks-assignable-unavailable": (
+        "list_assignable_disks",
+        (),
+        UnraidAPIError,
+        503,
+        "Assignable disks source unavailable",
+    ),
+    "flash-backup-conflict": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        UnraidConflictError,
+        409,
+        "conflict: a flash backup is already in progress",
+    ),
+    "flash-backup-insufficient-storage": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        UnraidInsufficientStorageError,
+        507,
+        "insufficient storage: destination has 4096 bytes available",
+    ),
+    "flash-backup-invalid-destination": (
+        "backup_flash_drive",
+        ("/mnt/user/../../etc",),
+        UnraidValidationError,
+        400,
+        "invalid request: destination_dir must not contain path traversal segments",
     ),
     "network-services-error": (
         "get_network_services",
@@ -478,8 +878,15 @@ ERRORS = {
 @pytest.mark.parametrize("case", REST)
 async def test_rest_contract(case):
     """Assert what the integration consumes from a real REST response."""
-    method, args, expected = REST[case]
-    value = await request(case, method, *args)
+    entry = REST[case]
+    method, args, expected = entry[0], entry[1], entry[2]
+    kwargs = entry[3] if len(entry) > 3 else None
+    if len(entry) > 4:
+        value = await request(
+            case, method, *args, kwargs=kwargs, expected_json=entry[4]
+        )
+    else:
+        value = await request(case, method, *args, kwargs=kwargs)
     if isinstance(expected, list):
         assert value == expected
     else:
@@ -489,7 +896,9 @@ async def test_rest_contract(case):
 @pytest.mark.parametrize("case", ERRORS)
 async def test_error_contract(case):
     """Preserve the error response status and message."""
-    method, args, error, status, message, expected_code = ERRORS[case]
+    entry = ERRORS[case]
+    method, args, error, status, message = entry[:5]
+    expected_code = entry[5] if len(entry) > 5 else "UNKNOWN_ERROR"
     with pytest.raises(error, match=message) as result:
         await request(case, method, *args)
     assert result.value.status_code == status
