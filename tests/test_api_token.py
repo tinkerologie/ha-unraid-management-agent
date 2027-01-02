@@ -22,6 +22,9 @@ from custom_components.unraid_management_agent.api import (
     UnraidAuthenticationError,
     UnraidClient,
     UnraidConnectionError,
+    UnraidForbiddenError,
+    UnraidInsufficientStorageError,
+    UnraidNotFoundError,
     UnraidWebSocketClient,
 )
 from custom_components.unraid_management_agent.const import DOMAIN
@@ -95,20 +98,125 @@ async def test_client_raises_auth_error_on_401(
     assert err.value.status_code == 401
 
 
-async def test_client_treats_403_as_api_error(
+async def test_client_raises_forbidden_error_on_403(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """The agent only uses 403 for origin (CSRF) checks, never for a bad token."""
+    """HTTP 403 raises UnraidForbiddenError (a non-auth API error) preserving message."""
     aioclient_mock.get(
         f"{BASE}/system", status=403, json={"error": "Forbidden: origin not allowed"}
     )
     client = UnraidClient(
         "192.0.2.10", 8043, session=async_get_clientsession(hass), api_token="s3cret"
     )
-    with pytest.raises(UnraidAPIError) as err:
+    with pytest.raises(
+        UnraidForbiddenError, match="Forbidden: origin not allowed"
+    ) as err:
         await client.get_system_info()
+    assert isinstance(err.value, UnraidAPIError)
     assert not isinstance(err.value, UnraidAuthenticationError)
     assert err.value.status_code == 403
+
+
+async def test_client_raises_insufficient_storage_error_on_507(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """HTTP 507 raises UnraidInsufficientStorageError with status_code 507."""
+    aioclient_mock.post(
+        f"{BASE}/system/flash/backup",
+        status=507,
+        json={"success": False, "message": "Insufficient storage space"},
+    )
+    client = UnraidClient(
+        "192.0.2.10", 8043, session=async_get_clientsession(hass), api_token="s3cret"
+    )
+    with pytest.raises(
+        UnraidInsufficientStorageError, match="Insufficient storage space"
+    ) as err:
+        await client._request("POST", "/system/flash/backup")
+    assert isinstance(err.value, UnraidAPIError)
+    assert err.value.status_code == 507
+
+
+@pytest.mark.parametrize("status", [201, 202])
+async def test_client_accepts_201_and_202_json_responses(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, status: int
+) -> None:
+    """HTTP 201 Created and 202 Accepted JSON responses succeed cleanly."""
+    aioclient_mock.post(
+        f"{BASE}/notifications",
+        status=status,
+        json={"created": True, "id": "notif-1", "message": "accepted"},
+    )
+    client = UnraidClient(
+        "192.0.2.10", 8043, session=async_get_clientsession(hass), api_token="s3cret"
+    )
+    result = await client._request("POST", "/notifications", json={"subject": "hi"})
+    assert result == {"created": True, "id": "notif-1", "message": "accepted"}
+
+
+async def test_client_redacts_uma_tokens_in_error_messages(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Any uma_* token echoed in an error body is redacted while numa_* stays intact."""
+    secret = "uma_SuperSecretToken_0123456789-abc"
+    aioclient_mock.get(
+        f"{BASE}/system",
+        status=403,
+        json={"error": f"Token {secret} denied on numa_node0"},
+    )
+    client = UnraidClient(
+        "192.0.2.10", 8043, session=async_get_clientsession(hass), api_token=secret
+    )
+    with pytest.raises(UnraidForbiddenError) as err:
+        await client.get_system_info()
+    assert secret not in str(err.value)
+    assert "numa_node0" in str(err.value)
+
+
+async def test_client_get_auth_me_legacy_managed_and_404(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """get_auth_me decodes legacy and managed principals and raises 404 on older agents."""
+    client = UnraidClient(
+        "192.0.2.10",
+        8043,
+        session=async_get_clientsession(hass),
+        api_token="uma_test_secret_123",
+    )
+
+    aioclient_mock.get(
+        f"{BASE}/auth/me",
+        json={"role": "admin", "legacy": True},
+    )
+    legacy = await client.get_auth_me()
+    assert legacy.role == "admin"
+    assert legacy.legacy is True
+    assert legacy.id is None
+    assert legacy.name is None
+    assert legacy.domains == []
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        f"{BASE}/auth/me",
+        json={
+            "id": "tok_1",
+            "name": "ha-ro",
+            "role": "read_only",
+            "domains": None,
+            "legacy": False,
+        },
+    )
+    managed = await client.get_auth_me()
+    assert managed.id == "tok_1"
+    assert managed.name == "ha-ro"
+    assert managed.role == "read_only"
+    assert managed.domains == []
+    assert managed.legacy is False
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{BASE}/auth/me", status=404, json={"message": "Not found"})
+    with pytest.raises(UnraidNotFoundError):
+        await client.get_auth_me()
 
 
 def test_websocket_client_sends_bearer_token() -> None:

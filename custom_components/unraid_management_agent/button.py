@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import UnraidConfigEntry, UnraidDataUpdateCoordinator
+from .api.exceptions import UnraidForbiddenError
 from .const import DOMAIN
 from .coordinator import has_no_array_disks
 from .entity import (
@@ -28,6 +29,7 @@ from .entity import (
     find_vm,
     vm_devices_enabled,
 )
+from .service_target import insufficient_permissions_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -281,6 +283,10 @@ class UnraidButtonEntity(UnraidBaseEntity, ButtonEntity):
             return
         try:
             await self.entity_description.press_fn(self.coordinator)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -324,6 +330,10 @@ class UnraidUserScriptButton(UnraidBaseEntity, ButtonEntity):
         try:
             await self.coordinator.client.execute_user_script(self._script_name)
             _LOGGER.info("User script '%s' execution started", self._script_name)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -382,6 +392,10 @@ class UnraidContainerRestartButton(UnraidBaseEntity, ButtonEntity):
         container_id = getattr(container, "id", None) or self._container_name
         try:
             await self.coordinator.client.restart_container(container_id)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -464,6 +478,10 @@ class UnraidVMForceStopButton(_UnraidVMButtonBase):
         """Force stop the VM."""
         try:
             await self.coordinator.client.force_stop_vm(self._vm_identifier)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -490,6 +508,10 @@ class UnraidVMRestartButton(_UnraidVMButtonBase):
         """Restart the VM."""
         try:
             await self.coordinator.client.restart_vm(self._vm_identifier)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -516,6 +538,10 @@ class UnraidVMPauseButton(_UnraidVMButtonBase):
         """Pause the VM."""
         try:
             await self.coordinator.client.pause_vm(self._vm_identifier)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -542,6 +568,10 @@ class UnraidVMResumeButton(_UnraidVMButtonBase):
         """Resume the VM."""
         try:
             await self.coordinator.client.resume_vm(self._vm_identifier)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -568,6 +598,10 @@ class UnraidVMResetButton(_UnraidVMButtonBase):
         """Reset the VM."""
         try:
             await self.coordinator.client.reset_vm(self._vm_identifier)
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

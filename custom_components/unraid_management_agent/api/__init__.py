@@ -54,10 +54,13 @@ from .exceptions import (
     UnraidConflictError,
     UnraidConnectionError,
     UnraidDynamicCollectionModeError,
+    UnraidForbiddenError,
+    UnraidInsufficientStorageError,
     UnraidNotFoundError,
     UnraidRateLimitError,
     UnraidTimeoutError,
     UnraidValidationError,
+    redact_uma_tokens,
 )
 from .formatting import (
     format_bytes,
@@ -86,6 +89,7 @@ from .models import (
     AlertsStatusResponse,
     AlertStatus,
     ArrayStatus,
+    AuthMeResponse,
     BaseboardInfo,
     BIOSInfo,
     CoercedFloat,
@@ -206,6 +210,7 @@ __all__ = [
     # Constants/Enums
     "ArrayState",
     "ArrayStatus",
+    "AuthMeResponse",
     # Event models and parsing
     "ArrayStatusUpdateEvent",
     "BIOSInfo",
@@ -337,6 +342,8 @@ __all__ = [
     "UnraidConflictError",
     "UnraidConnectionError",
     "UnraidDynamicCollectionModeError",
+    "UnraidForbiddenError",
+    "UnraidInsufficientStorageError",
     "UnraidMCPClient",
     "UnraidNotFoundError",
     "UnraidRateLimitError",
@@ -377,4 +384,5 @@ __all__ = [
     "identify_event_type",
     "parse_event",
     "parse_timestamp",
+    "redact_uma_tokens",
 ]

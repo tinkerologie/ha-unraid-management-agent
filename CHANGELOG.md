@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support HTTP `201 Created` and `202 Accepted` responses and distinct `UnraidForbiddenError` (`403`) and `UnraidInsufficientStorageError` (`507`) exceptions in the vendored API client (#363).
+- Add `AuthMeResponse` and `UnraidClient.get_auth_me()` (`GET /api/v1/auth/me`) to inspect scoped API token permissions (`read_only`, domain-scoped `operator`, `admin`, and legacy `API_TOKEN`), degrading cleanly on `404` for older Management Agent versions (#363).
+- Enforce `read_only` scoped API tokens at runtime by suppressing control platforms without mutating the user's `integration read-only mode` option, and surface translated `insufficient_permissions` errors on `403 Forbidden` responses without triggering reauthentication (#363).
+- Detect WebSocket HTTP `401` handshake rejections and token-revocation close frames immediately, stopping reconnect retries and triggering an immediate coordinator auth check (`ConfigEntryAuthFailed` → Home Assistant reauthentication flow) (#363).
+- Expose safe RBAC principal metadata (`role`, `domains`, `legacy`) in `coordinator_health.auth_principal` diagnostics and sync upstream `auth-me-legacy`, `auth-me-managed`, and `auth-rbac-forbidden` producer contract fixtures (#363).
+
 ### Changed
 
 - Migrate `tests/test_update.py` from deprecated `homeassistant.components.update` `ATTR_*` and `SERVICE_INSTALL` constants to `UpdateEntityStateAttribute` and `UpdateService.INSTALL` for Home Assistant 2027.1+/2028.2 readiness (#346, #349).
@@ -16,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Constrain `habluetooth<10` for `pytest-homeassistant` `2026.x` test environments (`pyproject.toml`, `script/test`, and `.github/workflows/ha-next.yml`) to prevent failures after `habluetooth` 10.x removed `habluetooth.util.recover_adapter` (#349).
+
+### Security
+
+- Redact embedded `uma_*` bearer token strings across diagnostics payloads, API client error messages, and WebSocket disconnect/auth logs without redacting unrelated identifiers such as `numa_*` (#363).
 
 ## [2026.12.2] — 2026-12-18
 

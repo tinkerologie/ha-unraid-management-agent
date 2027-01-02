@@ -30,6 +30,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import UnraidConfigEntry, UnraidDataUpdateCoordinator
+from .api.exceptions import UnraidForbiddenError
 from .cleanup import async_prune_seen_names
 from .const import DOMAIN
 from .entity import (
@@ -39,6 +40,7 @@ from .entity import (
     container_devices_enabled,
     read_only_enabled,
 )
+from .service_target import insufficient_permissions_error, is_read_only
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -196,17 +198,23 @@ class _UnraidUpdateBase(UnraidBaseEntity, UpdateEntity):
     ) -> None:
         """Install the latest update through the agent."""
         # Install is not offered in read-only mode; refuse if called anyway
-        if read_only_enabled(self.coordinator):
+        if is_read_only(self.coordinator.config_entry):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="read_only_mode",
                 translation_placeholders={"title": self.coordinator.config_entry.title},
             )
+        if getattr(self.coordinator, "is_token_read_only", False):
+            raise insufficient_permissions_error(self.coordinator.config_entry.title)
         # Home Assistant clears this when the install returns or fails
         self._attr_in_progress = True
         self.async_write_ha_state()
         try:
             await self._async_install_update()
+        except UnraidForbiddenError as err:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from err
         except Exception as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

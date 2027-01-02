@@ -13,10 +13,13 @@ from .exceptions import (
     UnraidConflictError,
     UnraidConnectionError,
     UnraidDynamicCollectionModeError,
+    UnraidForbiddenError,
+    UnraidInsufficientStorageError,
     UnraidNotFoundError,
     UnraidRateLimitError,
     UnraidTimeoutError,
     UnraidValidationError,
+    redact_uma_tokens,
 )
 from .icons import (
     INVALID_ICON,
@@ -31,6 +34,7 @@ from .models import (
     AlertsStatusResponse,
     AlertStatus,
     ArrayStatus,
+    AuthMeResponse,
     BaseboardInfo,
     BIOSInfo,
     CollectorInfo,
@@ -288,7 +292,7 @@ class UnraidClient:
                         timeout=request_timeout,
                     ) as response:
                         # Handle successful responses
-                        if response.status == 200:
+                        if response.status in (200, 201, 202):
                             return await response.json()
 
                         # Handle 429 rate limit - retry with backoff
@@ -323,17 +327,27 @@ class UnraidClient:
                             # Handle other error responses
                             try:
                                 error_data = await response.json()
-                                error_message = error_data.get(
-                                    "message", "Unknown error"
-                                )
-                                error_code = error_data.get(
-                                    "error_code", "UNKNOWN_ERROR"
-                                )
+                                if isinstance(error_data, dict):
+                                    error_message = (
+                                        error_data.get("message")
+                                        or error_data.get("error")
+                                        or "Unknown error"
+                                    )
+                                    error_code = error_data.get(
+                                        "error_code", "UNKNOWN_ERROR"
+                                    )
+                                else:
+                                    error_message = (
+                                        str(error_data) or f"HTTP {response.status}"
+                                    )
+                                    error_code = "UNKNOWN_ERROR"
                             except (ValueError, aiohttp.ContentTypeError):  # fmt: skip
                                 error_message = (
                                     await response.text() or f"HTTP {response.status}"
                                 )
                                 error_code = "UNKNOWN_ERROR"
+
+                            error_message = redact_uma_tokens(str(error_message))
 
                             # Raise specific exceptions based on status code
                             if response.status == 401:
@@ -341,6 +355,12 @@ class UnraidClient:
                                     error_message,
                                     error_code=error_code,
                                     status_code=response.status,
+                                )
+                            if response.status == 403:
+                                raise UnraidForbiddenError(
+                                    error_message,
+                                    error_code=error_code,
+                                    status_code=403,
                                 )
                             if response.status == 404:
                                 raise UnraidNotFoundError(
@@ -360,6 +380,12 @@ class UnraidClient:
                                     error_code=error_code,
                                     status_code=400,
                                 )
+                            if response.status == 507:
+                                raise UnraidInsufficientStorageError(
+                                    error_message,
+                                    error_code=error_code,
+                                    status_code=507,
+                                )
                             raise UnraidAPIError(
                                 error_message,
                                 error_code=error_code,
@@ -368,7 +394,9 @@ class UnraidClient:
 
                 except aiohttp.ClientError as e:
                     raise UnraidConnectionError(
-                        f"Unable to connect to Unraid API at {url}: {e!s}"
+                        redact_uma_tokens(
+                            f"Unable to connect to Unraid API at {url}: {e!s}"
+                        )
                     ) from e
                 except TimeoutError as e:
                     raise UnraidTimeoutError(f"Request to {url} timed out") from e
@@ -415,7 +443,21 @@ class UnraidClient:
                             msg, status_code=response.status
                         )
 
-                    error_message = await response.text() or f"HTTP {response.status}"
+                    error_message = redact_uma_tokens(
+                        await response.text() or f"HTTP {response.status}"
+                    )
+                    if response.status == 403:
+                        raise UnraidForbiddenError(
+                            error_message,
+                            error_code="REQUEST_FAILED",
+                            status_code=403,
+                        )
+                    if response.status == 507:
+                        raise UnraidInsufficientStorageError(
+                            error_message,
+                            error_code="REQUEST_FAILED",
+                            status_code=507,
+                        )
                     raise UnraidAPIError(
                         error_message,
                         error_code="REQUEST_FAILED",
@@ -2756,3 +2798,19 @@ class UnraidClient:
         """
         data = await self._request("PUT", "/fans/config", json=config)
         return ActionResponse.model_validate(data)
+
+    async def get_auth_me(self) -> AuthMeResponse:
+        """
+        Get the effective authorization principal for the current API token.
+
+        Returns:
+            AuthMeResponse describing role, optional operator domains, and legacy flag.
+
+        Raises:
+            UnraidAuthenticationError: If the API token is rejected or missing (401)
+            UnraidNotFoundError: On older Management Agent versions without /auth/me (404)
+            UnraidConnectionError: If unable to connect to the API
+
+        """
+        data = await self._request("GET", "/auth/me")
+        return AuthMeResponse.model_validate(data)

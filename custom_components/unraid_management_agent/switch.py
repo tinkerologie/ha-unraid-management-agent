@@ -14,6 +14,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import UnraidConfigEntry, UnraidDataUpdateCoordinator
+from .api.exceptions import UnraidForbiddenError
 from .api.formatting import format_bytes
 from .cleanup import async_prune_seen_names
 from .const import (
@@ -33,6 +34,7 @@ from .entity import (
     vm_devices_enabled,
 )
 from .resource_icon import UnraidIconKind, resolve_resource_icon_url, vm_icon_ref
+from .service_target import insufficient_permissions_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -255,6 +257,12 @@ class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
 
             # Request a refresh to update state
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -282,6 +290,12 @@ class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
 
             # Request a refresh to update state
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -433,6 +447,12 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
 
             # Request a refresh to update state
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -460,6 +480,12 @@ class UnraidVMSwitch(UnraidBaseEntity, SwitchEntity):
 
             # Request a refresh to update state
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -549,6 +575,12 @@ class UnraidContainerAutostartSwitch(UnraidContainerEntity, SwitchEntity):
                 container_id, enabled=True
             )
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -574,6 +606,12 @@ class UnraidContainerAutostartSwitch(UnraidContainerEntity, SwitchEntity):
                 container_id, enabled=False
             )
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -650,6 +688,12 @@ class UnraidDiskSpinSwitch(UnraidBaseEntity, SwitchEntity):
             self.async_write_ha_state()
             await self.coordinator.client.spin_up_disk(self._disk_id)
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -666,6 +710,12 @@ class UnraidDiskSpinSwitch(UnraidBaseEntity, SwitchEntity):
             self.async_write_ha_state()
             await self.coordinator.client.spin_down_disk(self._disk_id)
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            self._optimistic_state = None
+            self.async_write_ha_state()
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             self._optimistic_state = None
             self.async_write_ha_state()
@@ -735,6 +785,10 @@ class UnraidRemoteShareSwitch(UnraidBaseEntity, SwitchEntity):
             await self.coordinator.client.mount_remote_share(self._share_name)
             _LOGGER.debug("Requested remote share mount: %s", self._share_name)
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -748,6 +802,10 @@ class UnraidRemoteShareSwitch(UnraidBaseEntity, SwitchEntity):
             await self.coordinator.client.unmount_remote_share(self._share_name)
             _LOGGER.debug("Requested remote share unmount: %s", self._share_name)
             await self.coordinator.async_request_refresh()
+        except UnraidForbiddenError as exc:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from exc
         except Exception as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

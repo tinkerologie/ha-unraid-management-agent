@@ -22,8 +22,17 @@ _SERVICE_TARGET_ISSUE = "service_config_entry_id_required"
 
 
 def is_read_only(entry: UnraidConfigEntry) -> bool:
-    """Return whether control actions are disabled for the configured server."""
+    """Return whether control actions are disabled by the read-only integration option."""
     return bool(entry.options.get(CONF_READ_ONLY, DEFAULT_READ_ONLY))
+
+
+def insufficient_permissions_error(title: str) -> HomeAssistantError:
+    """Return a translated error when the API token lacks permissions (HTTP 403)."""
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="insufficient_permissions",
+        translation_placeholders={"title": title},
+    )
 
 
 def resolve_service_target(
@@ -80,4 +89,7 @@ def resolve_service_target(
             translation_key="read_only_mode",
             translation_placeholders={"title": entry.title},
         )
-    return entry.runtime_data.coordinator
+    coordinator: UnraidDataUpdateCoordinator = entry.runtime_data.coordinator
+    if getattr(coordinator, "is_token_read_only", False):
+        raise insufficient_permissions_error(entry.title)
+    return coordinator

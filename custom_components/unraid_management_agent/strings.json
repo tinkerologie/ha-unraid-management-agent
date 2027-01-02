@@ -987,6 +987,9 @@
     "auth_failed": {
       "message": "The Unraid Management Agent rejected the API token. Re-authenticate the integration with the agent's current token."
     },
+    "insufficient_permissions": {
+      "message": "The API token configured for {title} does not have permission to perform this action."
+    },
     "container_update_failed": {
       "message": "Failed to update container {name}"
     },

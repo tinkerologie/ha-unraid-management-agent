@@ -11,10 +11,44 @@ from typing import Any
 
 import websockets
 
+from .exceptions import UnraidAuthenticationError, redact_uma_tokens
+
 # The agent sends whole collections in one message; zfs_snapshots_update alone
 # is over 1 MiB (websockets' default) with a few thousand snapshots, and the
 # 1009 close that limit causes made the integration reconnect every minute.
 WS_MAX_MESSAGE_SIZE = 64 * 1024 * 1024
+
+# WebSocket close codes indicating authentication revocation or policy violation
+_AUTH_CLOSE_CODES: frozenset[int] = frozenset({1008, 4001, 4401})
+_AUTH_CLOSE_KEYWORDS: tuple[str, ...] = (
+    "revok",
+    "expir",
+    "unauthoriz",
+    "invalid token",
+    "token invalid",
+)
+
+
+def _handshake_status_code(exc: BaseException) -> int | None:
+    """Return the HTTP status code from a websockets handshake error, if any."""
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    legacy_status = getattr(exc, "status_code", None)
+    if isinstance(legacy_status, int):
+        return legacy_status
+    return None
+
+
+def _is_auth_close(code: int | None, reason: str | None) -> bool:
+    """Return True when a WebSocket close frame indicates token revocation or expiry."""
+    if code in _AUTH_CLOSE_CODES:
+        return True
+    if not reason:
+        return False
+    lower = reason.lower()
+    return any(keyword in lower for keyword in _AUTH_CLOSE_KEYWORDS)
 
 
 class UnraidWebSocketClient:
@@ -89,6 +123,7 @@ class UnraidWebSocketClient:
         on_connect: Callable[[], None] | None = None,
         on_disconnect: Callable[..., Any] | None = None,
         on_reconnect_failed: Callable[[], None] | None = None,
+        on_auth_error: Callable[..., Any] | None = None,
         use_wss: bool = False,
         auto_reconnect: bool = True,
         reconnect_delays: list[int] | None = None,
@@ -114,6 +149,7 @@ class UnraidWebSocketClient:
         self.on_connect = on_connect
         self.on_disconnect = on_disconnect
         self.on_reconnect_failed = on_reconnect_failed
+        self.on_auth_error = on_auth_error
 
         # Reconnection settings
         self.auto_reconnect = auto_reconnect
@@ -270,8 +306,24 @@ class UnraidWebSocketClient:
                     except websockets.exceptions.ConnectionClosed:
                         break
         except Exception as e:
+            if _handshake_status_code(e) == 401 or isinstance(
+                e, UnraidAuthenticationError
+            ):
+                auth_err = (
+                    e
+                    if isinstance(e, UnraidAuthenticationError)
+                    else UnraidAuthenticationError(
+                        "WebSocket handshake rejected (HTTP 401)",
+                        status_code=401,
+                    )
+                )
+                await self._call_callback(self.on_error, auth_err)
+                await self._call_callback(self.on_auth_error, auth_err)
+                raise auth_err from e
             await self._call_callback(self.on_error, e)
-            raise ConnectionError(f"Failed to connect to WebSocket: {e}") from e
+            raise ConnectionError(
+                redact_uma_tokens(f"Failed to connect to WebSocket: {e}")
+            ) from e
         finally:
             self._websocket = None
             self._sent_topics = None
@@ -305,6 +357,7 @@ class UnraidWebSocketClient:
 
         while self._running:
             connection_error: Exception | None = None
+            auth_error: UnraidAuthenticationError | None = None
             received_message = False
             disconnect_code: int | None = None
             disconnect_reason: str | None = None
@@ -350,18 +403,55 @@ class UnraidWebSocketClient:
                                 err, "sent", None
                             )
                             disconnect_code = getattr(close_frame, "code", None)
-                            disconnect_reason = getattr(close_frame, "reason", None)
+                            raw_reason = getattr(close_frame, "reason", None)
+                            disconnect_reason = (
+                                redact_uma_tokens(raw_reason)
+                                if isinstance(raw_reason, str)
+                                else raw_reason
+                            )
+                            if _is_auth_close(disconnect_code, disconnect_reason):
+                                auth_error = UnraidAuthenticationError(
+                                    "WebSocket closed due to authentication failure"
+                                    f" (code={disconnect_code})",
+                                    status_code=401,
+                                )
                             break
 
             except Exception as e:
-                connection_error = e
-                if disconnect_reason is None:
-                    disconnect_reason = str(e)
-                await self._call_callback(self.on_error, e)
+                if _handshake_status_code(e) == 401 or isinstance(
+                    e, UnraidAuthenticationError
+                ):
+                    auth_error = (
+                        e
+                        if isinstance(e, UnraidAuthenticationError)
+                        else UnraidAuthenticationError(
+                            "WebSocket handshake rejected (HTTP 401)",
+                            status_code=401,
+                        )
+                    )
+                    connection_error = auth_error
+                    disconnect_code = 401
+                    disconnect_reason = "Unauthorized"
+                    await self._call_callback(self.on_error, auth_error)
+                else:
+                    connection_error = e
+                    if disconnect_reason is None:
+                        disconnect_reason = redact_uma_tokens(str(e))
+                    await self._call_callback(self.on_error, e)
 
             finally:
                 self._websocket = None
                 self._sent_topics = None
+
+            # Stop immediately on HTTP 401 handshake rejection or token revocation
+            # instead of burning reconnect retries with a rejected credential.
+            if auth_error is not None:
+                self._running = False
+                await self._call_callback(self.on_auth_error, auth_error)
+                await self._call_callback(self.on_close)
+                if not self.auto_reconnect:
+                    raise auth_error
+                break
 
             # Handle disconnection
             if self._running:

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from custom_components.unraid_management_agent.api.exceptions import (
     UnraidAPIError,
+    UnraidForbiddenError,
     UnraidNotFoundError,
 )
 from tests.producer_contract import assert_values, fixture, request
@@ -89,6 +90,28 @@ NUT = {
 }
 
 REST = {
+    "auth-me-legacy": (
+        "get_auth_me",
+        (),
+        {
+            "id": None,
+            "name": None,
+            "role": "admin",
+            "domains": [],
+            "legacy": True,
+        },
+    ),
+    "auth-me-managed": (
+        "get_auth_me",
+        (),
+        {
+            "id": "tok_0000000000000002",
+            "name": "home-assistant",
+            "role": "operator",
+            "domains": ["docker", "vm"],
+            "legacy": False,
+        },
+    ),
     "network-services": ("get_network_services", (), NETWORK),
     "legacy-network": ("get_network_services", (), NETWORK),
     "zfs-pools": ("list_zfs_pools", (), ZFS_LIST),
@@ -193,6 +216,13 @@ REST = {
     ),
 }
 ERRORS = {
+    "auth-rbac-forbidden": (
+        "start_container",
+        ("abc123def456",),
+        UnraidForbiddenError,
+        403,
+        "Forbidden: insufficient token permissions",
+    ),
     "network-services-error": (
         "get_network_services",
         (),
