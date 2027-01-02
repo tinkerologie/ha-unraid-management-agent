@@ -1025,6 +1025,21 @@
     },
     "config_entry_not_found": {
       "message": "Configured Unraid server {config_entry_id} was not found."
+    },
+    "flash_backup_forbidden": {
+      "message": "Flash drive backup on {title} was denied. A verified admin API token is required and the Management Agent must not be in read-only mode."
+    },
+    "flash_backup_conflict": {
+      "message": "A flash drive backup is already in progress on {title}. Wait for it to finish before starting another backup."
+    },
+    "flash_backup_invalid_destination": {
+      "message": "Invalid flash drive backup destination {destination_dir}. Choose an existing directory under /mnt/ without path traversal segments."
+    },
+    "flash_backup_insufficient_storage": {
+      "message": "Insufficient free storage space in {destination_dir} for a flash drive backup. Free up space or choose another destination under /mnt/."
+    },
+    "flash_backup_failed": {
+      "message": "Failed to create flash drive backup."
     }
   },
   "services": {
@@ -1310,6 +1325,24 @@
       "name": "Resume Parity Check",
       "description": "Resume a paused parity check",
       "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        }
+      }
+    },
+    "backup_flash_drive": {
+      "name": "Backup Flash Drive",
+      "description": "Create a ZIP backup archive of the Unraid USB flash drive (/boot) on server storage",
+      "fields": {
+        "destination_dir": {
+          "name": "Destination directory",
+          "description": "Existing directory under /mnt/ on the Unraid server where the backup archive will be saved"
+        },
+        "compression_level": {
+          "name": "Compression level",
+          "description": "Optional ZIP compression level (0 for store only, 1-9 for deflate; defaults to 6)"
+        },
         "config_entry_id": {
           "name": "Unraid server",
           "description": "The configured Unraid server to control."

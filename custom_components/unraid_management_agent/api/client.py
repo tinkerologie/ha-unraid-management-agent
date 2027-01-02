@@ -59,6 +59,7 @@ from .models import (
     DockerPortConflict,
     DockerSettings,
     FanControlStatus,
+    FlashBackupResponse,
     FlashDriveInfo,
     GPUInfo,
     HardwareFullInfo,
@@ -131,6 +132,8 @@ _DEFAULT_CONCURRENCY: int = 10  # max simultaneous API requests
 # Container updates download images before returning;
 # the agent allows a container update up to 10 minutes.
 _UPDATE_TIMEOUT: float = 1200.0  # seconds
+# Flash drive backups archive /boot and compute SHA-256 on USB storage.
+_FLASH_BACKUP_TIMEOUT: float = 300.0  # seconds
 _ICON_CHUNK_BYTES: Final = 64 * 1024
 
 
@@ -694,6 +697,36 @@ class UnraidClient:
         """
         data = await self._request("GET", "/system/flash")
         return FlashDriveInfo.model_validate(data)
+
+    async def backup_flash_drive(
+        self,
+        destination_dir: str,
+        compression_level: int | None = None,
+    ) -> FlashBackupResponse:
+        """
+        Create a ZIP backup archive of the Unraid USB flash drive (/boot).
+
+        Saves the archive atomically inside a validated directory under /mnt/
+        on the Unraid server and returns archive metadata including SHA-256.
+
+        Args:
+            destination_dir: Existing server directory under /mnt/.
+            compression_level: Optional ZIP compression level (0-9).
+
+        Returns:
+            Saved flash backup archive metadata.
+
+        """
+        payload: dict[str, Any] = {"destination_dir": destination_dir}
+        if compression_level is not None:
+            payload["compression_level"] = compression_level
+        data = await self._request(
+            "POST",
+            "/system/flash/backup",
+            json=payload,
+            timeout_seconds=max(float(self.timeout), _FLASH_BACKUP_TIMEOUT),
+        )
+        return FlashBackupResponse.model_validate(data)
 
     # Array endpoints
 
