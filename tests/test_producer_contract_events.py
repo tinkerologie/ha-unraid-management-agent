@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from custom_components.unraid_management_agent.api.events import (
     CollectorStateChangeEvent,
+    DiskListUpdateEvent,
     NotificationsResponseEvent,
     NotificationUpdateEvent,
     NUTStatusUpdateEvent,
@@ -18,9 +19,16 @@ from custom_components.unraid_management_agent.api.events import (
     parse_event,
 )
 from tests.producer_contract import assert_values, fixture
-from tests.test_producer_contract_rest import NOTIFICATIONS, NUT, UPS, ZFS_LIST
+from tests.test_producer_contract_rest import (
+    DISKS_METADATA,
+    NOTIFICATIONS,
+    NUT,
+    UPS,
+    ZFS_LIST,
+)
 
 EVENTS = {
+    "disks-metadata-event": (DiskListUpdateEvent, DISKS_METADATA),
     "collector-state-event": (
         CollectorStateChangeEvent,
         {

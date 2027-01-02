@@ -166,6 +166,29 @@ def _redact_boot_candidate_drives(coordinator_data: Any) -> Any:
     }
 
 
+def _redact_assignable_disks(coordinator_data: Any) -> Any:
+    """Redact assignable disk IDs that embed drive serial numbers."""
+    if not isinstance(coordinator_data, dict):
+        return coordinator_data
+    assignable = coordinator_data.get("assignable_disks")
+    if not isinstance(assignable, dict):
+        return coordinator_data
+    disks = assignable.get("disks")
+    if not isinstance(disks, list):
+        return coordinator_data
+    redacted_disks = [
+        {**disk, "id": REDACTED} if isinstance(disk, dict) and disk.get("id") else disk
+        for disk in disks
+    ]
+    return {
+        **coordinator_data,
+        "assignable_disks": {
+            **assignable,
+            "disks": redacted_disks,
+        },
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: UnraidConfigEntry
 ) -> dict[str, Any]:
@@ -173,7 +196,9 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data.coordinator
 
     # Serialize coordinator data (contains Pydantic models)
-    coordinator_data = _redact_boot_candidate_drives(_serialize_data(coordinator.data))
+    coordinator_data = _redact_assignable_disks(
+        _redact_boot_candidate_drives(_serialize_data(coordinator.data))
+    )
 
     last_successful_update = coordinator.last_successful_update
 
