@@ -15,7 +15,13 @@ from homeassistant.const import (
     CONF_PORT,
     Platform,
 )
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
@@ -33,8 +39,11 @@ from homeassistant.util import slugify
 from .api import (
     UnraidAuthenticationError,
     UnraidClient,
+    UnraidConflictError,
     UnraidConnectionError,
     UnraidForbiddenError,
+    UnraidInsufficientStorageError,
+    UnraidValidationError,
     UnraidWebSocketClient,
 )
 from .cleanup import async_cleanup_stale_entities, async_remove_empty_devices
@@ -77,6 +86,8 @@ ATTR_CONTAINER_ID: Final = "container_id"
 ATTR_VM_ID: Final = "vm_id"
 ATTR_ENABLED: Final = "enabled"
 ATTR_REMOVE_IMAGE: Final = "remove_image"
+ATTR_DESTINATION_DIR: Final = "destination_dir"
+ATTR_COMPRESSION_LEVEL: Final = "compression_level"
 
 # Service schemas
 SERVICE_CONTAINER_SCHEMA = probatio.Schema(
@@ -113,9 +124,21 @@ SERVICE_SERVER_SCHEMA = probatio.Schema(
     {probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string}
 )
 
+SERVICE_FLASH_BACKUP_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_DESTINATION_DIR): cv.string,
+        probatio.Optional(ATTR_COMPRESSION_LEVEL): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=0, max=9)
+        ),
+    }
+)
+
 # Re-export for backwards compatibility and for tests to patch
 __all__ = [
+    "ATTR_COMPRESSION_LEVEL",
     "ATTR_CONTAINER_ID",
+    "ATTR_DESTINATION_DIR",
     "ATTR_ENABLED",
     "ATTR_REMOVE_IMAGE",
     "ATTR_VM_ID",
@@ -998,6 +1021,82 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             placeholders={"container_id": container_id},
         )
 
+    async def _handle_backup_flash_drive(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        destination_dir: str = call.data[ATTR_DESTINATION_DIR]
+        compression_level: int | None = call.data.get(ATTR_COMPRESSION_LEVEL)
+
+        try:
+            result = await coordinator.client.backup_flash_drive(
+                destination_dir,
+                compression_level=compression_level,
+            )
+            await coordinator.async_request_refresh()
+        except UnraidForbiddenError as err:
+            _LOGGER.warning(
+                "Flash drive backup denied on %s: %s",
+                coordinator.config_entry.title,
+                err,
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_forbidden",
+                translation_placeholders={"title": coordinator.config_entry.title},
+            ) from err
+        except UnraidConflictError as err:
+            _LOGGER.warning(
+                "Flash drive backup conflict on %s: %s",
+                coordinator.config_entry.title,
+                err,
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_conflict",
+                translation_placeholders={"title": coordinator.config_entry.title},
+            ) from err
+        except UnraidValidationError as err:
+            _LOGGER.warning(
+                "Invalid flash drive backup destination %s: %s",
+                destination_dir,
+                err,
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_invalid_destination",
+                translation_placeholders={"destination_dir": destination_dir},
+            ) from err
+        except UnraidInsufficientStorageError as err:
+            _LOGGER.warning(
+                "Insufficient storage for flash drive backup in %s: %s",
+                destination_dir,
+                err,
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_insufficient_storage",
+                translation_placeholders={"destination_dir": destination_dir},
+            ) from err
+        except Exception as err:
+            _LOGGER.error("Flash drive backup failed: %s", err)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_failed",
+            ) from err
+
+        if not call.return_response:
+            return None
+
+        response_data: dict[str, Any] = {
+            "filename": result.filename,
+            "path": result.path,
+            "size_bytes": result.size_bytes,
+            "sha256": result.sha256,
+            "duration_ms": result.duration_ms,
+        }
+        if result.timestamp is not None:
+            response_data["timestamp"] = result.timestamp
+        return response_data
+
     hass.services.async_register(
         DOMAIN,
         "container_remove",
@@ -1010,6 +1109,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         _handle_container_set_autostart,
         schema=SERVICE_CONTAINER_AUTOSTART_SCHEMA,
     )
+    hass.services.async_register(
+        DOMAIN,
+        "backup_flash_drive",
+        _handle_backup_flash_drive,
+        schema=SERVICE_FLASH_BACKUP_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
-    total = len(container_services) + len(vm_services) + len(no_arg_services) + 2
+    total = len(container_services) + len(vm_services) + len(no_arg_services) + 3
     _LOGGER.info("Registered %d services for Unraid Management Agent", total)

@@ -3033,6 +3033,26 @@ class FlashDriveInfo(BaseModel):
         return percent < 90.0
 
 
+class FlashBackupResponse(BaseModel):
+    """Metadata returned by POST /api/v1/system/flash/backup."""
+
+    success: bool = Field(True, description="Whether the flash backup succeeded")
+    filename: str = Field(..., description="Generated ZIP archive filename")
+    path: str = Field(
+        ..., description="Full saved path of the ZIP archive on the server"
+    )
+    size_bytes: int = Field(..., description="Archive size in bytes")
+    sha256: str = Field(..., description="Hex-encoded SHA-256 checksum of the archive")
+    duration_ms: int = Field(
+        ..., description="Archive creation duration in milliseconds"
+    )
+    timestamp: str | None = Field(
+        None, description="ISO-8601 timestamp when the backup completed"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
 class SubsystemSelfTestStatus(BaseModel):
     """Self-test status for a single subsystem."""
 

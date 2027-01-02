@@ -7,8 +7,11 @@ from pydantic import ValidationError
 
 from custom_components.unraid_management_agent.api.exceptions import (
     UnraidAPIError,
+    UnraidConflictError,
     UnraidForbiddenError,
+    UnraidInsufficientStorageError,
     UnraidNotFoundError,
+    UnraidValidationError,
 )
 from tests.producer_contract import assert_values, fixture, request
 
@@ -232,6 +235,19 @@ REST = {
             "collectors.0.publish_count": 2,
         },
     ),
+    "flash-backup-create": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        {
+            "success": True,
+            "filename": "tower-v7-2-0-boot-backup-20260101-000000.zip",
+            "path": "/mnt/user/backups/flash/tower-v7-2-0-boot-backup-20260101-000000.zip",
+            "size_bytes": 177,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "duration_ms": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+        },
+    ),
     "system-boot-health": (
         "get_system_info",
         (),
@@ -404,6 +420,27 @@ ERRORS = {
         UnraidForbiddenError,
         403,
         "Forbidden: insufficient token permissions",
+    ),
+    "flash-backup-conflict": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        UnraidConflictError,
+        409,
+        "conflict: a flash backup is already in progress",
+    ),
+    "flash-backup-insufficient-storage": (
+        "backup_flash_drive",
+        ("/mnt/user/backups/flash",),
+        UnraidInsufficientStorageError,
+        507,
+        "insufficient storage: destination has 4096 bytes available",
+    ),
+    "flash-backup-invalid-destination": (
+        "backup_flash_drive",
+        ("/mnt/user/../../etc",),
+        UnraidValidationError,
+        400,
+        "invalid request: destination_dir must not contain path traversal segments",
     ),
     "network-services-error": (
         "get_network_services",

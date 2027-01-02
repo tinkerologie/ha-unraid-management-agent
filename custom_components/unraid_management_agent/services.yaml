@@ -260,3 +260,27 @@ parity_check_resume:
   description: Resume a paused parity check
   fields:
     config_entry_id: *configured_server
+
+# System Services
+backup_flash_drive:
+  name: Backup Flash Drive
+  description: Create a ZIP backup archive of the Unraid USB flash drive (/boot) on server storage
+  fields:
+    config_entry_id: *configured_server
+    destination_dir:
+      name: Destination directory
+      description: Existing directory under /mnt/ on the Unraid server where the backup archive will be saved
+      required: true
+      example: "/mnt/user/backups"
+      selector:
+        text:
+    compression_level:
+      name: Compression level
+      description: Optional ZIP compression level (0 for store only, 1-9 for deflate; defaults to 6)
+      required: false
+      example: 6
+      selector:
+        number:
+          min: 0
+          max: 9
+          mode: box

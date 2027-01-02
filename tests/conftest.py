@@ -198,6 +198,7 @@ def mock_async_unraid_client() -> Generator[MagicMock]:
         client.execute_user_script = AsyncMock(return_value=True)
         client.shutdown_system = AsyncMock(return_value=True)
         client.reboot_system = AsyncMock(return_value=True)
+        client.backup_flash_drive = AsyncMock(return_value=None)
 
         # Mock cleanup
         client.close = AsyncMock()
