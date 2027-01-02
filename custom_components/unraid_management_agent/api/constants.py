@@ -40,6 +40,7 @@ class EventType(StrEnum):
     ARRAY_STATUS_UPDATE = "array_status_update"
     DISK_LIST_UPDATE = "disk_list_update"
     CONTAINER_LIST_UPDATE = "container_list_update"
+    DOCKER_NETWORKS_UPDATE = "docker_networks_update"
     VM_LIST_UPDATE = "vm_list_update"
     VM_GUEST_UPDATE = "vm_guest_update"
     NETWORK_LIST_UPDATE = "network_list_update"

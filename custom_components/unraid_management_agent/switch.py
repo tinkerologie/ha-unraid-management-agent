@@ -233,11 +233,84 @@ class UnraidContainerSwitch(UnraidContainerEntity, SwitchEntity):
                 for p in ports
             ]
 
-        return {
+        attrs: dict[str, Any] = {
             "status": "running" if state == "running" else "stopped",
             ATTR_CONTAINER_IMAGE: getattr(container, "image", None),
             ATTR_CONTAINER_PORTS: serializable_ports,
         }
+
+        managed_by = getattr(container, "managed_by", None)
+        if isinstance(managed_by, str) and managed_by:
+            attrs["managed_by"] = managed_by
+
+        is_orphaned = getattr(container, "is_orphaned", None)
+        if isinstance(is_orphaned, bool):
+            attrs["is_orphaned"] = is_orphaned
+
+        auto_start_order = getattr(container, "auto_start_order", None)
+        if isinstance(auto_start_order, int) and not isinstance(auto_start_order, bool):
+            attrs["auto_start_order"] = auto_start_order
+
+        auto_start_wait = getattr(container, "auto_start_wait", None)
+        if isinstance(auto_start_wait, int) and not isinstance(auto_start_wait, bool):
+            attrs["auto_start_wait"] = auto_start_wait
+
+        web_ui_url = getattr(container, "web_ui_url", None)
+        if isinstance(web_ui_url, str) and web_ui_url:
+            attrs["web_ui_url"] = web_ui_url
+
+        compose_project = getattr(container, "compose_project", None)
+        if isinstance(compose_project, str) and compose_project:
+            attrs["compose_project"] = compose_project
+
+        compose_service = getattr(container, "compose_service", None)
+        if isinstance(compose_service, str) and compose_service:
+            attrs["compose_service"] = compose_service
+
+        health = getattr(container, "health", None)
+        if health is not None:
+            health_dict: dict[str, Any] = {}
+            health_status = getattr(health, "status", None)
+            if isinstance(health_status, str) and health_status:
+                health_dict["status"] = health_status
+            failing_streak = getattr(health, "failing_streak", None)
+            if isinstance(failing_streak, int) and not isinstance(failing_streak, bool):
+                health_dict["failing_streak"] = failing_streak
+            last_check = getattr(health, "last_check", None)
+            if isinstance(last_check, str) and last_check:
+                health_dict["last_check"] = last_check
+            if health_dict:
+                attrs["health"] = health_dict
+
+        if getattr(container, "tailscale_enabled", False) is True:
+            attrs["tailscale_enabled"] = True
+            ts = getattr(container, "tailscale", None)
+            if ts is not None:
+                for ts_field, attr_name in (
+                    ("online", "tailscale_online"),
+                    ("version", "tailscale_version"),
+                    ("hostname", "tailscale_hostname"),
+                    ("dns_name", "tailscale_dns_name"),
+                    ("relay", "tailscale_relay"),
+                    ("is_exit_node", "tailscale_is_exit_node"),
+                    ("web_ui_url", "tailscale_web_ui_url"),
+                    ("key_expiry", "tailscale_key_expiry"),
+                    ("key_expiry_days", "tailscale_key_expiry_days"),
+                    ("key_expired", "tailscale_key_expired"),
+                    ("backend_state", "tailscale_backend_state"),
+                    ("needs_auth", "tailscale_needs_auth"),
+                ):
+                    value = getattr(ts, ts_field, None)
+                    if value is not None and value != "":
+                        attrs[attr_name] = value
+                ts_ips = getattr(ts, "tailscale_ips", None)
+                if ts_ips:
+                    attrs["tailscale_ips"] = list(ts_ips)
+                primary_routes = getattr(ts, "primary_routes", None)
+                if primary_routes:
+                    attrs["tailscale_primary_routes"] = list(primary_routes)
+
+        return attrs
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the container."""
@@ -558,6 +631,21 @@ class UnraidContainerAutostartSwitch(UnraidContainerEntity, SwitchEntity):
         if container is None:
             return False
         return bool(getattr(container, "autostart", False))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return autostart order and post-start wait attributes when reported."""
+        container = self._find_container()
+        if container is None:
+            return {}
+        attrs: dict[str, Any] = {}
+        order = getattr(container, "auto_start_order", None)
+        if isinstance(order, int) and not isinstance(order, bool):
+            attrs["auto_start_order"] = order
+        wait = getattr(container, "auto_start_wait", None)
+        if isinstance(wait, int) and not isinstance(wait, bool):
+            attrs["auto_start_wait"] = wait
+        return attrs
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable container autostart."""

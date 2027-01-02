@@ -47,6 +47,7 @@ from .models import (
     ContainerBulkUpdateResult,
     ContainerInfo,
     ContainerLogs,
+    ContainerNetworkAttachResult,
     ContainerSizeInfo,
     ContainerUpdateInfo,
     ContainerUpdateResult,
@@ -57,6 +58,9 @@ from .models import (
     DiagnosticsSelfTestResponse,
     DiskInfo,
     DiskSettings,
+    DockerAutostartEntry,
+    DockerAutostartOrderResult,
+    DockerNetworkList,
     DockerPortConflict,
     DockerSettings,
     FanControlStatus,
@@ -1189,31 +1193,132 @@ class UnraidClient:
         )
         return ActionResponse.model_validate(data)
 
+    async def list_docker_networks(self) -> DockerNetworkList:
+        """
+        List Docker networks and their connected container membership.
+
+        Returns:
+            Docker network inventory
+
+        """
+        data = await self._request("GET", "/docker/networks")
+        return DockerNetworkList.model_validate(data)
+
     async def set_container_autostart(
         self,
         container_id: str,
         enabled: bool,
         *,
+        wait_seconds: int | None = None,
         confirm: bool = True,
     ) -> ActionResponse:
         """
-        Enable or disable container autostart.
+        Enable or disable container autostart with optional post-start wait delay.
 
         Args:
             container_id: Container identifier
             enabled: True to enable autostart, False to disable
-            confirm: Confirmation flag required by the API
+            wait_seconds: Optional post-start wait delay in seconds (0..3600).
+                When omitted, an existing wait delay is preserved; 0 clears it.
+            confirm: Deprecated unused flag retained for backward compatibility.
 
         Returns:
             Success response
 
         """
+        payload: dict[str, Any] = {"enabled": enabled}
+        if wait_seconds is not None:
+            if (
+                isinstance(wait_seconds, bool)
+                or wait_seconds < 0
+                or wait_seconds > 3600
+            ):
+                raise UnraidValidationError(
+                    f"wait_seconds must be between 0 and 3600, got {wait_seconds}"
+                )
+            payload["wait_seconds"] = wait_seconds
         data = await self._request(
             "POST",
             f"/docker/{container_id}/autostart",
-            json={"enabled": enabled, "confirm": confirm},
+            json=payload,
         )
         return ActionResponse.model_validate(data)
+
+    async def set_docker_autostart_order(
+        self,
+        containers: list[DockerAutostartEntry | dict[str, Any]],
+    ) -> DockerAutostartOrderResult:
+        """
+        Replace Docker autostart ordering and optional per-container wait delays.
+
+        Args:
+            containers: Ordered list of container autostart entries.
+
+        Returns:
+            Applied autostart order result
+
+        """
+        serialized: list[dict[str, Any]] = []
+        for entry in containers:
+            item = (
+                entry.model_dump(exclude_none=True)
+                if isinstance(entry, DockerAutostartEntry)
+                else dict(entry)
+            )
+            wait = item.get("wait_seconds")
+            if wait is not None and (isinstance(wait, bool) or wait < 0 or wait > 3600):
+                raise UnraidValidationError(
+                    f"wait_seconds must be between 0 and 3600, got {wait}"
+                )
+            serialized.append(item)
+
+        data = await self._request(
+            "PUT",
+            "/docker/autostart",
+            json={"containers": serialized},
+        )
+        inner = (
+            data["data"]
+            if isinstance(data, dict) and isinstance(data.get("data"), dict)
+            else data
+        )
+        return DockerAutostartOrderResult.model_validate(inner)
+
+    async def attach_container_network(
+        self,
+        container_id: str,
+        network: str,
+        *,
+        gw_priority: int | None = None,
+        confirm: bool = True,
+    ) -> ContainerNetworkAttachResult:
+        """
+        Attach a Docker container to an existing Docker network.
+
+        Args:
+            container_id: Container ID or name
+            network: Target Docker network name or ID
+            gw_priority: Optional gateway priority (nonzero requires Engine API >= 1.48)
+            confirm: Explicit confirmation flag required by the API
+
+        Returns:
+            Verified network attachment result
+
+        """
+        payload: dict[str, Any] = {"network": network, "confirm": confirm}
+        if gw_priority is not None:
+            payload["gw_priority"] = gw_priority
+        data = await self._request(
+            "POST",
+            f"/docker/{container_id}/networks/attach",
+            json=payload,
+        )
+        inner = (
+            data["data"]
+            if isinstance(data, dict) and isinstance(data.get("data"), dict)
+            else data
+        )
+        return ContainerNetworkAttachResult.model_validate(inner)
 
     # VM endpoints
 
@@ -2355,6 +2460,11 @@ class UnraidClient:
         tail: int | None = None,
         since: str | None = None,
         timestamps: bool = False,
+        *,
+        until: str | None = None,
+        contains: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
     ) -> ContainerLogs:
         """
         Get logs from a Docker container.
@@ -2364,6 +2474,10 @@ class UnraidClient:
             tail: Number of lines from the end
             since: Only logs since this timestamp (RFC3339)
             timestamps: Include timestamps in log output
+            until: Only logs up to this timestamp (RFC3339)
+            contains: Case-sensitive substring filter
+            limit: Maximum number of lines to return in a forward window
+            cursor: Opaque pagination cursor returned in next_cursor
 
         Returns:
             Container log output
@@ -2376,6 +2490,18 @@ class UnraidClient:
             params["since"] = since
         if timestamps:
             params["timestamps"] = True
+        if until is not None:
+            params["until"] = until
+        if contains is not None:
+            params["contains"] = contains
+        if limit is not None:
+            if isinstance(limit, bool) or limit <= 0:
+                raise UnraidValidationError(
+                    f"limit must be a positive integer, got {limit}"
+                )
+            params["limit"] = limit
+        if cursor is not None:
+            params["cursor"] = cursor
         data = await self._request(
             "GET", f"/docker/{container_id}/logs", params=params or None
         )
@@ -2437,6 +2563,38 @@ class UnraidClient:
             "POST", f"/docker/{container_id}/update", timeout_seconds=_UPDATE_TIMEOUT
         )
         return ContainerUpdateResult.model_validate(data)
+
+    async def update_containers(
+        self,
+        containers: list[str],
+        *,
+        force: bool = False,
+    ) -> ContainerBulkUpdateResult:
+        """
+        Update a selected subset of Docker containers sequentially.
+
+        Args:
+            containers: Ordered list of 1..100 container IDs or names to update
+            force: Recreate containers even if their image did not change
+
+        Returns:
+            Selective batch update results with succeeded/failed/skipped counts
+
+        """
+        if not containers or len(containers) > 100:
+            raise UnraidValidationError(
+                f"containers must contain between 1 and 100 entries, got {len(containers)}"
+            )
+        payload: dict[str, Any] = {"containers": list(containers)}
+        if force:
+            payload["force"] = True
+        data = await self._request(
+            "POST",
+            "/docker/update",
+            json=payload,
+            timeout_seconds=_UPDATE_TIMEOUT,
+        )
+        return ContainerBulkUpdateResult.model_validate(data)
 
     async def update_all_containers(self) -> ContainerBulkUpdateResult:
         """

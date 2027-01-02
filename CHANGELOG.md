@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add client-only typed models and methods for persistent host settings (`get_system_time`, `update_system_time`, `list_timezones`, `get_ssh_settings`, `update_ssh_settings`, `get_ups_config`, `update_ups_config` with tri-state `override_ups_capacity` via `UNSET` / `int` / `None`) and managed API token CRUD (`list_auth_tokens`, `create_auth_token`, `revoke_auth_token` handling `201 Created` and `409 Conflict` last-admin lockout) without exposing Home Assistant entities or services (#371).
 - Extend existing vendored API client methods backward-compatibly: optional positional `args` and `script_name`/`args`/`pid`/`exit_code`/`error` fields on `execute_user_script()`, server-side filters and pagination (`name`, `command`, `pid`, `user`, `offset`, `compact`, `has_more`) on `list_processes()`, optional `qos` (0–2) and `retained` on `publish_mqtt_message()`, and live mover progress fields on `MoverSettings` (#371).
 - Sync and test the remaining 19 upstream producer contract fixtures (`settings-*`, `auth-tokens*`, `mover-*`, `vm-icons*`) offline (#371).
+- Add Docker 7.x parity across the vendored API client, entities, services, diagnostics, and Docker dashboard card: decode `auto_start_order`, `auto_start_wait`, `configured_memory_limit_bytes`, container network attachments (`networks`), Tailscale-in-Docker telemetry (`tailscale_enabled`, `tailscale`), DockerMan/Compose/orphan metadata (`managed_by`, `is_orphaned`, `template_path`, `web_ui_url`, `support_url`, `project_url`, `registry_url`, `shell`, `compose_*`), structured runtime `health`, `ContainerSizeInfo.size_log_bytes`, forward windowed log queries (`until`, `contains`, `limit`, `cursor`, `next_cursor`, `truncated`), `set_docker_autostart_order()`, `attach_container_network()`, `list_docker_networks()`, and `update_containers()` (#367).
+- Add the `unraid_management_agent.containers_update` service action for selective multi-container batch updates (with optional response data and read-only/RBAC enforcement), extend `container_set_autostart` with optional `wait_seconds` (0–3600), expose one `tailscale_attention` problem binary sensor per Tailscale-enabled container, surface Docker 7.x metadata badges on the Docker dashboard card, and sync offline `docker-configuration*` and `docker-networks*` producer contract fixtures (#367).
 
 ### Changed
 
@@ -35,10 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Constrain `habluetooth<10` for `pytest-homeassistant` `2026.x` test environments (`pyproject.toml`, `script/test`, and `.github/workflows/ha-next.yml`) to prevent failures after `habluetooth` 10.x removed `habluetooth.util.recover_adapter` (#349).
+- Fix `ContainerInfo.autostart` to accept Management Agent's `auto_start` wire key (while retaining legacy `autostart` compatibility) so `UnraidContainerAutostartSwitch` accurately reflects live Unraid autostart state, and send strict UMA request payloads from `set_container_autostart()` (#367).
 
 ### Security
 
 - Redact embedded `uma_*` bearer token strings across diagnostics payloads, API client error messages, and WebSocket disconnect/auth logs without redacting unrelated identifiers such as `numa_*` (#363).
+- Redact sensitive Tailscale-in-Docker and container WebUI fields (`tailscale_ips`, `dns_name`, `web_ui_url`, `hostname`) from Home Assistant diagnostics exports (#367).
 
 ## [2026.12.2] — 2026-12-18
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -34,9 +35,12 @@ from .entity import (
     DOCKER_DEVICE,
     VMS_DEVICE,
     UnraidBaseEntity,
+    UnraidContainerEntity,
     UnraidEntityDescription,
     UnraidZFSPoolEntity,
+    build_container_device_info,
     build_group_device_info,
+    container_devices_enabled,
     is_group_device_enabled,
 )
 from .nic import (
@@ -980,6 +984,50 @@ async def async_setup_entry(
         async_add_entities,
     )
 
+    # Tailscale-in-Docker attention binary sensors - created ONLY for
+    # Tailscale-enabled containers (1 problem sensor per TS container, #367)
+    seen_tailscale_containers: set[str] = set()
+
+    def _container_tailscale_key(name: str) -> str:
+        slug = slugify(name)
+        name_hash = hashlib.md5(name.encode(), usedforsecurity=False).hexdigest()[:6]
+        return f"container_{slug}_{name_hash}_tailscale_attention"
+
+    def _add_container_tailscale_sensors() -> None:
+        if not (
+            coordinator.is_collector_enabled("docker")
+            and coordinator.is_docker_enabled()
+        ):
+            return
+        current_data = coordinator.data
+        if not current_data or not current_data.containers:
+            return
+        async_prune_seen_names(
+            hass,
+            "binary_sensor",
+            seen_tailscale_containers,
+            lambda name: f"{entry.entry_id}_{_container_tailscale_key(name)}",
+        )
+        new_entities: list[BinarySensorEntity] = []
+        for container in current_data.containers:
+            name = getattr(container, "name", None)
+            if (
+                name
+                and getattr(container, "tailscale_enabled", False) is True
+                and name not in seen_tailscale_containers
+            ):
+                seen_tailscale_containers.add(name)
+                new_entities.append(
+                    UnraidContainerTailscaleAttentionBinarySensor(coordinator, name)
+                )
+        if new_entities:
+            async_add_entities(new_entities)
+
+    _add_container_tailscale_sensors()
+    entry.async_on_unload(
+        coordinator.async_add_listener(callback(_add_container_tailscale_sensors))
+    )
+
     _LOGGER.debug("Adding %d Unraid binary sensor entities", len(entities))
     async_add_entities(entities)
 
@@ -1549,4 +1597,90 @@ class UnraidZFSPoolProblemBinarySensor(UnraidZFSPoolEntity, BinarySensorEntity):
             return {}
         attrs: dict[str, Any] = {"health": pool.health or pool.state}
         attrs.update(self._error_counts(pool))
+        return attrs
+
+
+class UnraidContainerTailscaleAttentionBinarySensor(
+    UnraidContainerEntity, BinarySensorEntity
+):
+    """Problem binary sensor for a Tailscale-enabled Docker container."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self,
+        coordinator: UnraidDataUpdateCoordinator,
+        container_name: str,
+    ) -> None:
+        """Initialize the container Tailscale attention binary sensor."""
+        self._container_name = container_name
+        slug = slugify(container_name)
+        name_hash = hashlib.md5(
+            container_name.encode(), usedforsecurity=False
+        ).hexdigest()[:6]
+        super().__init__(
+            coordinator, f"container_{slug}_{name_hash}_tailscale_attention"
+        )
+        if container_devices_enabled(coordinator):
+            self._attr_translation_key = "container_device_tailscale_attention"
+            self._attr_device_info = build_container_device_info(
+                coordinator, container_name
+            )
+        else:
+            self._attr_translation_key = "container_tailscale_attention"
+            self._attr_translation_placeholders = {"name": container_name}
+
+    @property
+    def available(self) -> bool:
+        """Return True while the container is present and Tailscale-enabled."""
+        container = self._find_container()
+        return (
+            super().available
+            and container is not None
+            and getattr(container, "tailscale_enabled", False) is True
+        )
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when Tailscale needs authentication or its node key expired."""
+        container = self._find_container()
+        ts = getattr(container, "tailscale", None) if container is not None else None
+        if ts is None:
+            return False
+        return bool(
+            getattr(ts, "needs_auth", False) or getattr(ts, "key_expired", False)
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return Tailscale sidecar telemetry attributes."""
+        container = self._find_container()
+        ts = getattr(container, "tailscale", None) if container is not None else None
+        if ts is None:
+            return {}
+        attrs: dict[str, Any] = {}
+        for field_name in (
+            "online",
+            "version",
+            "hostname",
+            "dns_name",
+            "relay",
+            "is_exit_node",
+            "web_ui_url",
+            "key_expiry",
+            "key_expiry_days",
+            "key_expired",
+            "backend_state",
+            "needs_auth",
+        ):
+            value = getattr(ts, field_name, None)
+            if value is not None and value != "":
+                attrs[field_name] = value
+        ts_ips = getattr(ts, "tailscale_ips", None)
+        if ts_ips:
+            attrs["tailscale_ips"] = list(ts_ips)
+        primary_routes = getattr(ts, "primary_routes", None)
+        if primary_routes:
+            attrs["primary_routes"] = list(primary_routes)
         return attrs

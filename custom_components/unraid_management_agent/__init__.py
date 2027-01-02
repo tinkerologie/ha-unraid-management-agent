@@ -83,8 +83,11 @@ from .vm_guest import VM_GUEST_KEY_PREFIX
 
 # Service field constants
 ATTR_CONTAINER_ID: Final = "container_id"
+ATTR_CONTAINERS: Final = "containers"
+ATTR_FORCE: Final = "force"
 ATTR_VM_ID: Final = "vm_id"
 ATTR_ENABLED: Final = "enabled"
+ATTR_WAIT_SECONDS: Final = "wait_seconds"
 ATTR_REMOVE_IMAGE: Final = "remove_image"
 ATTR_DESTINATION_DIR: Final = "destination_dir"
 ATTR_COMPRESSION_LEVEL: Final = "compression_level"
@@ -109,6 +112,19 @@ SERVICE_CONTAINER_AUTOSTART_SCHEMA = probatio.Schema(
         probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         probatio.Required(ATTR_CONTAINER_ID): cv.string,
         probatio.Required(ATTR_ENABLED): cv.boolean,
+        probatio.Optional(ATTR_WAIT_SECONDS): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=0, max=3600)
+        ),
+    }
+)
+
+SERVICE_CONTAINERS_UPDATE_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_CONTAINERS): probatio.All(
+            cv.ensure_list, [cv.string], probatio.Length(min=1, max=100)
+        ),
+        probatio.Optional(ATTR_FORCE, default=False): cv.boolean,
     }
 )
 
@@ -137,11 +153,14 @@ SERVICE_FLASH_BACKUP_SCHEMA = probatio.Schema(
 # Re-export for backwards compatibility and for tests to patch
 __all__ = [
     "ATTR_COMPRESSION_LEVEL",
+    "ATTR_CONTAINERS",
     "ATTR_CONTAINER_ID",
     "ATTR_DESTINATION_DIR",
     "ATTR_ENABLED",
+    "ATTR_FORCE",
     "ATTR_REMOVE_IMAGE",
     "ATTR_VM_ID",
+    "ATTR_WAIT_SECONDS",
     "UnraidClient",
     "UnraidConfigEntry",
     "UnraidDataUpdateCoordinator",
@@ -867,10 +886,10 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         translation_key: str,
         *,
         placeholders: dict[str, str] | None = None,
-    ) -> None:
+    ) -> Any:
         """Execute a service action with standard error handling."""
         try:
-            await api_call()
+            result = await api_call()
             await coordinator.async_request_refresh()
         except UnraidForbiddenError as err:
             _LOGGER.warning(
@@ -888,6 +907,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 translation_key=translation_key,
                 translation_placeholders=placeholders,
             ) from err
+        return result
 
     # Service definitions: (service_name, api_method_name, translation_key, schema, id_attr, id_placeholder)
     container_services: list[tuple[str, str, str]] = [
@@ -1008,8 +1028,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         coordinator = resolve_service_target(hass, call)
         container_id: str = call.data[ATTR_CONTAINER_ID]
         enabled: bool = call.data[ATTR_ENABLED]
+        wait_seconds: int | None = call.data.get(ATTR_WAIT_SECONDS)
 
         async def _api_call() -> Any:
+            if wait_seconds is not None:
+                return await coordinator.client.set_container_autostart(
+                    container_id, enabled=enabled, wait_seconds=wait_seconds
+                )
             return await coordinator.client.set_container_autostart(
                 container_id, enabled=enabled
             )
@@ -1020,6 +1045,42 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             "container_set_autostart_failed",
             placeholders={"container_id": container_id},
         )
+
+    async def _handle_containers_update(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        containers: list[str] = list(call.data[ATTR_CONTAINERS])
+        force: bool = call.data[ATTR_FORCE]
+
+        async def _api_call() -> Any:
+            return await coordinator.client.update_containers(containers, force=force)
+
+        result = await _async_service_call(
+            coordinator,
+            _api_call,
+            "containers_update_failed",
+        )
+        succeeded = getattr(result, "succeeded", None)
+        failed = getattr(result, "failed", None)
+        skipped = getattr(result, "skipped", None)
+        raw_results = getattr(result, "results", None) or []
+        _LOGGER.info(
+            "Batch container update completed on %s: succeeded=%s failed=%s skipped=%s",
+            coordinator.config_entry.title,
+            succeeded,
+            failed,
+            skipped,
+        )
+        return {
+            "succeeded": succeeded,
+            "failed": failed,
+            "skipped": skipped,
+            "results": [
+                item.model_dump(exclude_none=True)
+                if hasattr(item, "model_dump")
+                else item
+                for item in raw_results
+            ],
+        }
 
     async def _handle_backup_flash_drive(call: ServiceCall) -> ServiceResponse:
         coordinator = resolve_service_target(hass, call)
@@ -1111,11 +1172,18 @@ async def async_setup_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        "containers_update",
+        _handle_containers_update,
+        schema=SERVICE_CONTAINERS_UPDATE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
         "backup_flash_drive",
         _handle_backup_flash_drive,
         schema=SERVICE_FLASH_BACKUP_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
 
-    total = len(container_services) + len(vm_services) + len(no_arg_services) + 3
+    total = len(container_services) + len(vm_services) + len(no_arg_services) + 4
     _LOGGER.info("Registered %d services for Unraid Management Agent", total)

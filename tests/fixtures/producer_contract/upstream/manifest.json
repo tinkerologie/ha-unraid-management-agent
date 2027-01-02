@@ -344,6 +344,68 @@
       "sha256": "faf458e3099ce6f8a17bfcc1a9c547bcd85355517ffe62ff8e02c2ccd59a1d60"
     },
     {
+      "id": "docker-configuration",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/docker",
+      "status": 200,
+      "model": "[]dto.ContainerInfo",
+      "case": "Configured limits and sorted attachments",
+      "semantics": [
+        "list",
+        "zero",
+        "omitted"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "docker-configuration.json",
+      "sha256": "fccf249db9117a7f2a4c0c42688c2f65dfde2576c5a1b9634d942d3e7c1c463e"
+    },
+    {
+      "id": "docker-configuration-event",
+      "transport": "websocket",
+      "event": "container_list_update",
+      "envelope": "dto.WSEvent",
+      "model": "[]*dto.ContainerInfo",
+      "case": "Container configuration update",
+      "semantics": [
+        "list",
+        "zero",
+        "omitted"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "docker-configuration-event.json",
+      "sha256": "f0feb9f2233aa7cd5b2b7f18fac3c7ee0b20985d01113bbbb3059de2d876d001"
+    },
+    {
+      "id": "docker-networks",
+      "transport": "rest",
+      "method": "GET",
+      "path": "/api/v1/docker/networks",
+      "status": 200,
+      "model": "dto.DockerNetworkList",
+      "case": "Known and unavailable network membership",
+      "semantics": [
+        "list"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "docker-networks.json",
+      "sha256": "50d736f2ee45970e36688200c6ae85ced341e046551e21ff29e927f86c5d1401"
+    },
+    {
+      "id": "docker-networks-event",
+      "transport": "websocket",
+      "event": "docker_networks_update",
+      "envelope": "dto.WSEvent",
+      "model": "*dto.DockerNetworkList",
+      "case": "Network membership update",
+      "semantics": [
+        "list"
+      ],
+      "origin": "dto-constructed",
+      "fixture": "docker-networks-event.json",
+      "sha256": "2b834dd1c046bdbfc1b3cc348e479d2dfa8ca2a41b239e855a653760fb2b43fb"
+    },
+    {
       "id": "flash-backup-conflict",
       "transport": "rest",
       "method": "POST",

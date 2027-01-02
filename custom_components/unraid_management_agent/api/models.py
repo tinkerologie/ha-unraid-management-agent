@@ -1245,6 +1245,85 @@ class VolumeMapping(BaseModel):
     model_config = ConfigDict(frozen=True, extra="allow")
 
 
+class ContainerNetworkAttachment(BaseModel):
+    """Docker container network attachment."""
+
+    network: str | None = Field(None, description="Docker network name")
+    network_id: str | None = Field(None, description="Docker network ID")
+    ip_address: str | None = Field(None, description="IPv4 address on the network")
+    ipv6_address: str | None = Field(None, description="IPv6 address on the network")
+    mac_address: str | None = Field(None, description="MAC address on the network")
+    gw_priority: CoercedInt = Field(None, description="Gateway priority")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class ContainerTailscaleExitNodeStatus(BaseModel):
+    """Exit node status for a Tailscale-enabled Docker container."""
+
+    id: str | None = Field(None, description="Exit node identifier")
+    online: bool | None = Field(None, description="Whether the exit node is online")
+    tailscale_ips: list[str] | None = Field(
+        None, description="Tailscale IP addresses of the exit node"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class ContainerTailscaleStatus(BaseModel):
+    """Local-only Tailscale sidecar telemetry for a Docker container."""
+
+    online: bool | None = Field(None, description="Whether Tailscale node is online")
+    version: str | None = Field(None, description="Tailscale daemon version")
+    hostname: str | None = Field(None, description="Tailscale hostname")
+    dns_name: str | None = Field(None, description="MagicDNS name")
+    relay: str | None = Field(None, description="DERP relay code")
+    tailscale_ips: list[str] | None = Field(
+        None, description="Assigned Tailscale IP addresses"
+    )
+    primary_routes: list[str] | None = Field(
+        None, description="Advertised primary subnet routes"
+    )
+    is_exit_node: bool | None = Field(
+        None, description="Whether container acts as a Tailscale exit node"
+    )
+    exit_node_status: ContainerTailscaleExitNodeStatus | None = Field(
+        None, description="Currently selected Tailscale exit node status"
+    )
+    web_ui_url: str | None = Field(None, description="Tailscale Serve/Funnel WebUI URL")
+    key_expiry: str | None = Field(None, description="Node key expiry timestamp")
+    key_expiry_days: CoercedInt = Field(
+        None, description="Days remaining until node key expires"
+    )
+    key_expired: bool | None = Field(
+        None, description="Whether the Tailscale node key has expired"
+    )
+    backend_state: str | None = Field(
+        None, description="Tailscale backend state (e.g., Running, NeedsLogin)"
+    )
+    needs_auth: bool | None = Field(
+        None, description="Whether Tailscale requires interactive authentication"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class ContainerHealthStatus(BaseModel):
+    """Structured live runtime health state for a Docker container."""
+
+    status: str | None = Field(
+        None, description="Health status (starting, healthy, unhealthy, none)"
+    )
+    failing_streak: CoercedInt = Field(
+        None, description="Consecutive failed health checks"
+    )
+    last_check: str | None = Field(
+        None, description="Timestamp of the last health check"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
 class ContainerInfo(BaseModel):
     """Docker container information response."""
 
@@ -1258,11 +1337,18 @@ class ContainerInfo(BaseModel):
     state: str | None = Field(None, description="Container state")
     status: str | None = Field(None, description="Container status string")
     uptime: str | None = Field(None, description="Container uptime")
+    health: ContainerHealthStatus | None = Field(
+        None, description="Structured runtime container health status"
+    )
 
     # Resource usage
     cpu_percent: CoercedFloat = Field(None, description="CPU usage percentage")
     memory_usage_bytes: CoercedInt = Field(None, description="Memory usage in bytes")
     memory_limit_bytes: CoercedInt = Field(None, description="Memory limit in bytes")
+    configured_memory_limit_bytes: CoercedInt = Field(
+        None,
+        description="Configured Docker hard memory cap in bytes (0 means unlimited)",
+    )
     memory_display: str | None = Field(
         None, description="Memory usage display (e.g., '1 GiB')"
     )
@@ -1273,6 +1359,9 @@ class ContainerInfo(BaseModel):
     )
     ip_address: str | None = Field(None, description="Container IP address")
     mac_address: str | None = Field(None, description="Container MAC address")
+    networks: list[ContainerNetworkAttachment] | None = Field(
+        None, description="Container network attachments"
+    )
     network_rx_bytes: CoercedInt = Field(None, description="Network bytes received")
     network_tx_bytes: CoercedInt = Field(None, description="Network bytes transmitted")
     network_rx_bytes_per_sec: CoercedFloat = Field(
@@ -1291,10 +1380,58 @@ class ContainerInfo(BaseModel):
         None, description="Volume mappings"
     )
 
-    # Configuration
-    autostart: bool | None = Field(None, description="Container autostart enabled")
+    # Configuration & autostart (UMA uses auto_start; legacy payloads used autostart)
+    autostart: bool | None = Field(
+        None,
+        validation_alias=AliasChoices("auto_start", "autostart"),
+        description="Container autostart enabled",
+    )
+    auto_start_order: CoercedInt = Field(
+        None, description="1-based autostart sequence order"
+    )
+    auto_start_wait: CoercedInt = Field(
+        None, description="Post-start wait delay in seconds"
+    )
     restart_policy: str | None = Field(None, description="Restart policy")
     restart_count: CoercedInt = Field(None, description="Container restart count")
+
+    # Docker Compose metadata
+    compose_project: str | None = Field(None, description="Docker Compose project name")
+    compose_service: str | None = Field(None, description="Docker Compose service name")
+    compose_working_dir: str | None = Field(
+        None, description="Docker Compose working directory"
+    )
+    compose_config_files: list[str] | None = Field(
+        None, description="Docker Compose configuration files"
+    )
+
+    # Native DockerMan template metadata and management origin
+    managed_by: str | None = Field(
+        None, description="Container management origin (dockerman, compose, other)"
+    )
+    is_orphaned: bool | None = Field(
+        None, description="Whether the container is orphaned without a template"
+    )
+    template_path: str | None = Field(
+        None, description="DockerMan user template XML path"
+    )
+    web_ui_url: str | None = Field(None, description="Container WebUI URL")
+    support_url: str | None = Field(None, description="Container support URL")
+    project_url: str | None = Field(None, description="Container project URL")
+    registry_url: str | None = Field(None, description="Container registry URL")
+    shell: str | None = Field(None, description="Container interactive shell")
+    catalog_link: str | None = Field(
+        None, description="Native Unraid template catalog link"
+    )
+
+    # Tailscale-in-Docker telemetry
+    tailscale_enabled: CoercedFlag = Field(
+        False, description="Whether Tailscale-in-Docker is enabled for this container"
+    )
+    tailscale: ContainerTailscaleStatus | None = Field(
+        None, description="Local-only Tailscale sidecar telemetry"
+    )
+
     update_status: str | None = Field(None, description="Container update status")
     update_available: bool | None = Field(
         None, description="Whether a container update is available"
@@ -1314,7 +1451,7 @@ class ContainerInfo(BaseModel):
 
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
-    model_config = ConfigDict(frozen=True, extra="allow")
+    model_config = ConfigDict(frozen=True, extra="allow", populate_by_name=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -3346,6 +3483,15 @@ class ContainerLogs(BaseModel):
     container_name: str | None = Field(None, description="Container name")
     logs: str | None = Field(None, description="Log content")
     line_count: int | None = Field(None, description="Number of log lines")
+    since: str | None = Field(None, description="Lower-bound timestamp filter")
+    until: str | None = Field(None, description="Upper-bound timestamp filter")
+    contains: str | None = Field(None, description="Substring filter applied to logs")
+    next_cursor: str | None = Field(
+        None, description="Opaque pagination cursor for the next forward log window"
+    )
+    truncated: bool | None = Field(
+        None, description="Whether log output was truncated by the limit"
+    )
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
@@ -3363,6 +3509,9 @@ class ContainerSizeInfo(BaseModel):
         None, description="Total root filesystem size in bytes"
     )
     image_size_bytes: int | None = Field(None, description="Base image size in bytes")
+    size_log_bytes: CoercedInt = Field(
+        None, description="Container log file size in bytes"
+    )
     size_display: str | None = Field(None, description="Human-readable size string")
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
@@ -3393,10 +3542,22 @@ class ContainerUpdateResult(BaseModel):
     image: str | None = Field(None, description="Container image")
     previous_digest: str | None = Field(None, description="Previous image digest")
     new_digest: str | None = Field(None, description="New image digest")
+    current_image_id: str | None = Field(None, description="Previous image ID")
+    target_image_id: str | None = Field(None, description="Target image ID")
+    resolved_digest: str | None = Field(None, description="Resolved registry digest")
+    expected_digest: str | None = Field(None, description="Expected image digest")
+    platform: str | None = Field(None, description="Container image platform")
+    pulled: bool | None = Field(None, description="Whether the image was pulled")
+    image_changed: bool | None = Field(
+        None, description="Whether the pulled image differed from the running one"
+    )
     updated: bool | None = Field(None, description="Whether the container was updated")
     recreated: bool | None = Field(
         None, description="Whether the container was recreated"
     )
+    dry_run: bool | None = Field(None, description="Whether this was a dry run")
+    decision: str | None = Field(None, description="Update decision outcome")
+    reason: str | None = Field(None, description="Reason for update decision")
     message: str | None = Field(None, description="Result message")
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
@@ -3427,6 +3588,121 @@ class ContainerBulkUpdateResult(BaseModel):
     succeeded: int | None = Field(None, description="Number of successful updates")
     failed: int | None = Field(None, description="Number of failed updates")
     skipped: int | None = Field(None, description="Number of skipped containers")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class DockerAutostartEntry(BaseModel):
+    """One container entry for PUT /api/v1/docker/autostart."""
+
+    id: str = Field(..., description="Container ID or name")
+    auto_start: bool = Field(..., description="Whether container starts on boot")
+    wait_seconds: int | None = Field(
+        None, description="Optional post-start wait delay in seconds (0..3600)"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class DockerAutostartAppliedEntry(BaseModel):
+    """One container entry returned by PUT /api/v1/docker/autostart."""
+
+    container_id: str | None = Field(None, description="Container ID")
+    container_name: str | None = Field(None, description="Container name")
+    auto_start: bool | None = Field(
+        None, description="Whether container starts on boot"
+    )
+    auto_start_order: CoercedInt = Field(
+        None, description="1-based autostart sequence order"
+    )
+    auto_start_wait: CoercedInt = Field(
+        None, description="Post-start wait delay in seconds"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class DockerAutostartOrderResult(BaseModel):
+    """Result of PUT /api/v1/docker/autostart."""
+
+    containers: list[DockerAutostartAppliedEntry] = Field(
+        default_factory=list, description="Applied autostart entries in order"
+    )
+    removed: list[str] | None = Field(
+        None, description="Containers dropped from autostart"
+    )
+    enabled_count: CoercedInt = Field(
+        None, description="Number of containers configured for autostart"
+    )
+    file_removed: bool | None = Field(
+        None, description="Whether the autostart file was removed"
+    )
+    message: str | None = Field(None, description="Result message")
+    timestamp: str | None = Field(None, description="Operation timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class ContainerNetworkAttachResult(BaseModel):
+    """Verified result of POST /api/v1/docker/{id}/networks/attach."""
+
+    container_id: str | None = Field(None, description="Container ID")
+    container_name: str | None = Field(None, description="Container name")
+    network_id: str | None = Field(None, description="Docker network ID")
+    network_name: str | None = Field(None, description="Docker network name")
+    ip_address: str | None = Field(None, description="Assigned IPv4 address")
+    ipv6_address: str | None = Field(None, description="Assigned IPv6 address")
+    mac_address: str | None = Field(None, description="Assigned MAC address")
+    gw_priority: CoercedInt = Field(None, description="Applied gateway priority")
+    started_at: str | None = Field(None, description="Container start timestamp")
+    preserved_networks: list[str] | None = Field(
+        None, description="Other networks preserved on the container"
+    )
+    engine_api_version: str | None = Field(
+        None, description="Docker Engine API version"
+    )
+    message: str | None = Field(None, description="Result message")
+    timestamp: str | None = Field(None, description="Operation timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class DockerNetworkInfo(BaseModel):
+    """Single Docker network configuration and connected containers."""
+
+    id: str | None = Field(None, description="Docker network ID")
+    name: str | None = Field(None, description="Docker network name")
+    driver: str | None = Field(
+        None, description="Network driver (bridge, macvlan, etc.)"
+    )
+    scope: str | None = Field(None, description="Network scope (local, swarm)")
+    internal: bool | None = Field(None, description="Whether the network is internal")
+    attachable: bool | None = Field(
+        None, description="Whether containers can attach manually"
+    )
+    subnet: str | None = Field(None, description="IPAM subnet CIDR")
+    gateway: str | None = Field(None, description="IPAM gateway address")
+    membership_unavailable: bool | None = Field(
+        None, description="Whether Docker could not inspect network membership"
+    )
+    container_names: list[str] = Field(
+        default_factory=list, description="Connected container names"
+    )
+    created: str | None = Field(None, description="Creation timestamp")
+    labels: dict[str, str] | None = Field(None, description="Network labels")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class DockerNetworkList(BaseModel):
+    """Envelope for GET /api/v1/docker/networks and docker_networks_update."""
+
+    networks: list[DockerNetworkInfo] = Field(
+        default_factory=list, description="Docker networks"
+    )
+    count: CoercedInt = Field(None, description="Total number of Docker networks")
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
