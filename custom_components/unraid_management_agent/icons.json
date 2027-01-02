@@ -802,6 +802,10 @@
     "parity_check_start": "mdi:play-circle",
     "parity_check_stop": "mdi:stop-circle",
     "parity_check_pause": "mdi:pause-circle",
-    "parity_check_resume": "mdi:play-circle"
+    "parity_check_resume": "mdi:play-circle",
+    "create_notification": "mdi:bell-plus",
+    "archive_notifications": "mdi:archive-arrow-down",
+    "unarchive_notifications": "mdi:archive-arrow-up",
+    "purge_archived_notifications": "mdi:delete-sweep"
   }
 }

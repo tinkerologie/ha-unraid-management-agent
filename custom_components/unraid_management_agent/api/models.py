@@ -1763,10 +1763,16 @@ class Notification(BaseModel):
     """Notification information."""
 
     id: str | None = Field(None, description="Notification ID")
+    title: str | None = Field(None, description="Notification title/event")
     subject: str | None = Field(None, description="Notification subject")
     description: str | None = Field(None, description="Notification description")
     importance: str | None = Field(None, description="Importance level")
+    link: str | None = Field(None, description="Optional link path")
     timestamp: str | None = Field(None, description="Notification timestamp")
+    formatted_timestamp: str | None = Field(
+        None, description="Formatted notification timestamp"
+    )
+    type: str | None = Field(None, description="Notification state (unread, archive)")
 
     model_config = ConfigDict(frozen=True, extra="allow")
 
@@ -1810,6 +1816,86 @@ class NotificationOverview(BaseModel):
         if self.unread is not None and self.unread.total is not None:
             return self.unread.total
         return 0
+
+
+class NotificationCreateResponse(BaseModel):
+    """Result of creating a notification (201 Created, 200 deduplicated, or legacy)."""
+
+    created: bool = Field(True, description="Whether a new notification was created")
+    deduplicated: bool = Field(
+        False,
+        description="Whether an equivalent unread notification already existed",
+    )
+    id: str | None = Field(None, description="Created notification ID")
+    existing_id: str | None = Field(
+        None, description="Existing unread notification ID when deduplicated"
+    )
+    message: str | None = Field(None, description="Status message")
+    title: str | None = Field(None, description="Legacy notification title")
+    subject: str | None = Field(None, description="Legacy notification subject")
+    description: str | None = Field(None, description="Legacy notification description")
+    importance: str | None = Field(None, description="Legacy notification importance")
+    timestamp: str | None = Field(None, description="Legacy notification timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class NotificationBulkResponse(BaseModel):
+    """Result of a bulk notification operation or archive purge."""
+
+    message: str | None = Field(None, description="Status message")
+    affected_count: int = Field(0, description="Number of notifications affected")
+    skipped_count: int = Field(0, description="Number of notifications skipped")
+    overview: NotificationOverview | None = Field(
+        None, description="Updated notification counts overview"
+    )
+    timestamp: str | None = Field(None, description="Operation timestamp")
+    success: bool | None = Field(None, description="Legacy success indicator")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class NotificationBatchItemResult(BaseModel):
+    """Per-ID outcome in a batch notification operation."""
+
+    id: str = Field(..., description="Notification ID")
+    status: str = Field(..., description="Item outcome: succeeded, failed, or skipped")
+    message: str | None = Field(None, description="Optional failure or skip reason")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class NotificationBatchResponse(BaseModel):
+    """Aggregate outcome of a batch notification archive or unarchive operation."""
+
+    succeeded: int = Field(0, description="Count of succeeded items")
+    failed: int = Field(0, description="Count of failed items")
+    skipped: int = Field(0, description="Count of skipped items")
+    results: list[NotificationBatchItemResult] = Field(
+        default_factory=list, description="Per-ID outcomes"
+    )
+    overview: NotificationOverview | None = Field(
+        None, description="Updated notification counts overview"
+    )
+    timestamp: str | None = Field(None, description="Operation timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class WarningsAndAlertsResponse(BaseModel):
+    """Deduplicated unread warnings and alerts view."""
+
+    notifications: list[Notification] = Field(
+        default_factory=list,
+        description="Deduplicated unread warnings and alerts newest-first",
+    )
+    count: int = Field(0, description="Number of notifications returned")
+    total_unique: int = Field(
+        0, description="Total unique unread warnings and alerts before limit"
+    )
+    timestamp: str | None = Field(None, description="Snapshot timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
 
 
 class NotificationsResponse(BaseModel):

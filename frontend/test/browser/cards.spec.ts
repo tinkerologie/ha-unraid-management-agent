@@ -275,4 +275,80 @@ test.describe("Unraid Lovelace Dashboard Cards Browser Tests", () => {
     await expect(serverCard.getByText("Array Degraded").first()).toBeVisible();
   });
 
+  test("notifications card bulk archive and confirmed purge actions work cleanly", async ({ page }) => {
+    await page.evaluate(() => {
+      (window as any).serviceCalls = [];
+      const mockHass = (window as any).mockHass;
+      const updated = {
+        ...mockHass,
+        callService: async (...args: any[]) => {
+          (window as any).serviceCalls.push(args);
+        },
+        states: {
+          ...mockHass.states,
+          "sensor.cube_notifications": {
+            entity_id: "sensor.cube_notifications",
+            state: "3",
+            attributes: { unread_count: 3, archived_count: 5, total_count: 8 },
+          },
+          "button.cube_archive_all_notifications": {
+            entity_id: "button.cube_archive_all_notifications",
+            state: "unknown",
+            attributes: {},
+          },
+        },
+        entities: {
+          ...mockHass.entities,
+          "sensor.cube_notifications": {
+            entity_id: "sensor.cube_notifications",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "notifications",
+          },
+          "button.cube_archive_all_notifications": {
+            entity_id: "button.cube_archive_all_notifications",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "archive_all_notifications",
+          },
+        },
+      };
+      (document.querySelector("#notifications-card") as any).hass = updated;
+    });
+
+    const card = page.locator("#notifications-card");
+    await card.getByRole("button", { name: "Archive Notices", exact: true }).click();
+    expect(await page.evaluate(() => (window as any).serviceCalls)).toEqual([
+      [
+        "unraid_management_agent",
+        "archive_notifications",
+        { config_entry_id: "uuid-1234", importance: "info" },
+      ],
+    ]);
+
+    const purge = card.getByRole("button", { name: "Purge Archive (5)", exact: true });
+    await purge.click();
+    const dialog = card.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(await page.evaluate(() => (window as any).serviceCalls)).toHaveLength(1);
+
+    await purge.click();
+    await dialog.getByRole("button", { name: "Purge", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(await page.evaluate(() => (window as any).serviceCalls)).toEqual([
+      [
+        "unraid_management_agent",
+        "archive_notifications",
+        { config_entry_id: "uuid-1234", importance: "info" },
+      ],
+      [
+        "unraid_management_agent",
+        "purge_archived_notifications",
+        { config_entry_id: "uuid-1234" },
+      ],
+    ]);
+  });
+
 });

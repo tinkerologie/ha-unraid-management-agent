@@ -1340,6 +1340,10 @@ def _get_notifications_attrs(data: UnraidData) -> dict[str, Any]:
 
     total = getattr(notifications, "total_count", None)
     overview = notifications.overview
+    if overview is not None and overview.archive is not None:
+        archive_total_attr = getattr(overview.archive, "total", None)
+        if archive_total_attr is not None:
+            attrs["archived_count"] = archive_total_attr
     if total is None and overview is not None:
         unread_total = getattr(overview.unread, "total", None) or 0
         archive_total = getattr(overview.archive, "total", None) or 0

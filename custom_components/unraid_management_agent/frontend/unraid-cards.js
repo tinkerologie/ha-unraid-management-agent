@@ -1896,13 +1896,56 @@ var h=globalThis,g=h.ShadowRoot&&(h.ShadyCSS===void 0||h.ShadyCSS.nativeShadow)&
             `}
       </div>
       </ha-card>
-    `}},editor:as,name:`Unraid GPU Card`,description:`Monitor graphics cards utilization, temperature, power draw, and VRAM`}),Z({tag:`unraid-management-agent-notifications-card`,editorTag:an,card:class extends Y{static editorTag=an;render(){let e=this.getActiveDevice(),t=this.config.title||e?.name_by_user||e?.name||`Unraid Server`,n=this.getEntity(`notifications_unread_alert`),r=this.getEntity(`notifications_unread_warning`),i=this.getEntity(`notifications_unread_info`),a=this.getEntity(`notification_count`)||this.getEntity(`notifications`),o=this.getEntity(`notification_event`,`event`)||this.getEntity(`notification`,`event`),s=Number(n?.state)||0,c=Number(r?.state)||0,l=Number(i?.state)||0,u=Number(a?.state)||s+c+l,d=u>0,f=!!o?.state&&o?.state!==`unavailable`&&o?.state!==`unknown`,p=!!(o?.attributes?.subject||o?.attributes?.description||o?.attributes?.message),m=f&&p?o?.attributes:void 0;return L`
+    `}},editor:as,name:`Unraid GPU Card`,description:`Monitor graphics cards utilization, temperature, power draw, and VRAM`}),Z({tag:`unraid-management-agent-notifications-card`,editorTag:an,card:class extends Y{static editorTag=an;static styles=[...Y.styles,o`
+      .notif-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--ha-space-2, 8px);
+      }
+      .notif-error {
+        margin: var(--ha-space-2, 8px) 0 0;
+        color: var(--unraid-error);
+        font-size: var(--ha-font-size-s, 12px);
+      }
+    `];static properties={...Y.properties,_confirmPurge:{state:!0},_busy:{state:!0},_error:{state:!0}};constructor(){super(),this._confirmPurge=!1,this._busy=!1,this._error=``}updated(){let e=this.renderRoot.querySelector(`dialog`);this._confirmPurge&&e&&!e.open?typeof e.showModal==`function`?e.showModal():e.setAttribute(`open`,``):!this._confirmPurge&&e?.open&&(typeof e.close==`function`?e.close():e.removeAttribute(`open`))}getServerConfigEntryId(){return this.getActiveDevice()?.identifiers?.find(([e])=>e===`unraid_management_agent`)?.[1]}async runArchiveNotifications(e){if(!this.hass||this._busy||!this.getEntity(`archive_all_notifications`,`button`))return;let t=this.getServerConfigEntryId(),n={};t&&(n.config_entry_id=t),e&&(n.importance=e),this._busy=!0,this._error=``;try{await this.hass.callService(`unraid_management_agent`,`archive_notifications`,n)}catch{this._error=`The notification action failed. Check server permissions and connection.`}finally{this._busy=!1}}async runPurgeArchived(){if(!this.hass||this._busy)return;if(!this.getEntity(`archive_all_notifications`,`button`)){this._confirmPurge=!1;return}let e=this.getServerConfigEntryId(),t=e?{config_entry_id:e}:{};this._busy=!0,this._error=``;try{await this.hass.callService(`unraid_management_agent`,`purge_archived_notifications`,t),this._confirmPurge=!1}catch{this._error=`Purging archived notifications failed. Check server permissions and connection.`}finally{this._busy=!1}}renderPurgeConfirmation(){let e=`Purge archived notifications?`,t=L`
+      <p>All archived notifications on this Unraid server will be permanently deleted. Unread notifications will be kept.</p>
+      ${this._error?L`<p role="alert" class="notif-error">${this._error}</p>`:z}
+    `,n=L`
+      <div class="dialog-actions" slot="footer">
+        <button
+          type="button"
+          class="btn"
+          autofocus
+          ?disabled=${this._busy}
+          @click=${()=>{this._confirmPurge=!1}}
+        >Cancel</button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          ?disabled=${this._busy}
+          @click=${()=>void this.runPurgeArchived()}
+        >${this._busy?`Working…`:`Purge`}</button>
+      </div>
+    `;return customElements.get(`ha-dialog`)?L`<ha-dialog
+        type="alert"
+        width="small"
+        .open=${this._confirmPurge}
+        .headerTitle=${e}
+        .preventScrimClose=${this._busy}
+        @closed=${()=>{this._confirmPurge=!1}}
+      >${t}${n}</ha-dialog>`:L`<dialog
+      aria-labelledby="notif-purge-title"
+      @cancel=${e=>{this._busy?e.preventDefault():this._confirmPurge=!1}}
+      @close=${()=>{this._confirmPurge=!1}}
+    >
+      <h2 id="notif-purge-title">${e}</h2>${t}${n}
+    </dialog>`}render(){let e=this.getActiveDevice(),t=this.config.title||e?.name_by_user||e?.name||`Unraid Server`,n=this.getEntity(`notifications_unread_alert`),r=this.getEntity(`notifications_unread_warning`),i=this.getEntity(`notifications_unread_info`),a=this.getEntity(`notification_count`)||this.getEntity(`notifications`),o=this.getEntity(`notification_event`,`event`)||this.getEntity(`notification`,`event`),s=this.getEntity(`archive_all_notifications`,`button`),c=Number(n?.state)||0,l=Number(r?.state)||0,u=Number(i?.state)||0,d=Number(a?.state)||c+l+u,f=a?.attributes?.archived_count,p=typeof f==`number`&&Number.isFinite(f)?f:void 0,m=d>0,h=!!s,g=u>0&&u<d,_=l>0&&l<d,v=p===void 0||p>0,y=!!o?.state&&o?.state!==`unavailable`&&o?.state!==`unknown`,b=!!(o?.attributes?.subject||o?.attributes?.description||o?.attributes?.message),x=y&&b?o?.attributes:void 0;return L`
       <ha-card>
         <div class="uma-card-content">
         ${this.renderHeader(t,`Notifications Center`,er,L`
-            <span class="badge ${s>0?`badge-error`:c>0?`badge-warning`:`badge-online`}">
+            <span class="badge ${c>0?`badge-error`:l>0?`badge-warning`:`badge-online`}">
               <span class="pulse-dot"></span>
-              <span>${u} Unread</span>
+              <span>${d} Unread</span>
             </span>
           `)}
 
@@ -1916,9 +1959,9 @@ var h=globalThis,g=h.ShadowRoot&&(h.ShadyCSS===void 0||h.ShadyCSS.nativeShadow)&
           >
             <span data-block
               class="ring-gauge"
-              style="--pct: ${s>0?100:0}; --ring-color: var(--unraid-error)"
+              style="--pct: ${c>0?100:0}; --ring-color: var(--unraid-error)"
             >
-              <span class="ring-content">${s}</span>
+              <span class="ring-content">${c}</span>
             </span>
             <span class="ring-label">Alerts</span>
             <span class="ring-subtext">Critical Issues</span>
@@ -1933,9 +1976,9 @@ var h=globalThis,g=h.ShadowRoot&&(h.ShadyCSS===void 0||h.ShadyCSS.nativeShadow)&
           >
             <span data-block
               class="ring-gauge"
-              style="--pct: ${c>0?100:0}; --ring-color: var(--unraid-warning)"
+              style="--pct: ${l>0?100:0}; --ring-color: var(--unraid-warning)"
             >
-              <span class="ring-content">${c}</span>
+              <span class="ring-content">${l}</span>
             </span>
             <span class="ring-label">Warnings</span>
             <span class="ring-subtext">Action Required</span>
@@ -1950,44 +1993,80 @@ var h=globalThis,g=h.ShadowRoot&&(h.ShadyCSS===void 0||h.ShadyCSS.nativeShadow)&
           >
             <span data-block
               class="ring-gauge"
-              style="--pct: ${l>0?100:0}; --ring-color: var(--unraid-info)"
+              style="--pct: ${u>0?100:0}; --ring-color: var(--unraid-info)"
             >
-              <span class="ring-content">${l}</span>
+              <span class="ring-content">${u}</span>
             </span>
             <span class="ring-label">Notices</span>
             <span class="ring-subtext">System Information</span>
           </button>
         </div>
 
-        ${!d&&!m?L`
+        ${h?L`
+              <div class="divider"></div>
+              <div class="notif-actions">
+                <button
+                  type="button"
+                  class="btn"
+                  ?disabled=${!m||this._busy}
+                  @click=${()=>void this.runArchiveNotifications()}
+                >Archive All</button>
+                ${g?L`
+                      <button
+                        type="button"
+                        class="btn"
+                        ?disabled=${this._busy}
+                        @click=${()=>void this.runArchiveNotifications(`info`)}
+                      >Archive Notices</button>
+                    `:z}
+                ${_?L`
+                      <button
+                        type="button"
+                        class="btn"
+                        ?disabled=${this._busy}
+                        @click=${()=>void this.runArchiveNotifications(`warning`)}
+                      >Archive Warnings</button>
+                    `:z}
+                <button
+                  type="button"
+                  class="btn btn-danger"
+                  ?disabled=${!v||this._busy}
+                  @click=${()=>{this._error=``,this._confirmPurge=!0}}
+                >${p===void 0?`Purge Archive`:`Purge Archive (${p})`}</button>
+              </div>
+              ${this._error&&!this._confirmPurge?L`<p role="alert" class="notif-error">${this._error}</p>`:z}
+            `:z}
+
+        ${!m&&!x?L`
               <div class="divider"></div>
               <div class="empty-state">
                 ${K(tr,32)}
                 <div class="empty-title">All Clear</div>
                 <div class="empty-subtext">There are no unread notifications on this Unraid server.</div>
               </div>
-            `:m?L`
+            `:x?L`
               <div class="divider"></div>
               <div class="disk-list">
                 <div class="disk-row">
                   <div class="disk-main">
-                    <span class="disk-icon ${m.importance===`alert`?`disk-warning`:`disk-online`}">
-                      ${K(m.importance===`alert`||m.importance===`warning`?G:ti,18)}
+                    <span class="disk-icon ${x.importance===`alert`?`disk-warning`:`disk-online`}">
+                      ${K(x.importance===`alert`||x.importance===`warning`?G:ti,18)}
                     </span>
                     <div class="disk-info">
-                      <span class="disk-name">${m.subject||`Latest Notification`}</span>
-                      <span class="disk-subtext">${m.description||m.message||`No message content`}</span>
+                      <span class="disk-name">${x.subject||`Latest Notification`}</span>
+                      <span class="disk-subtext">${x.description||x.message||`No message content`}</span>
                     </div>
                   </div>
                   <div class="disk-meta">
-                    <span class="badge ${m.importance===`alert`?`badge-error`:m.importance===`warning`?`badge-warning`:`badge-online`}">
-                      ${m.importance||`Info`}
+                    <span class="badge ${x.importance===`alert`?`badge-error`:x.importance===`warning`?`badge-warning`:`badge-online`}">
+                      ${x.importance||`Info`}
                     </span>
                   </div>
                 </div>
               </div>
             `:z}
       </div>
+      ${h?this.renderPurgeConfirmation():z}
       </ha-card>
     `}},editor:os,name:`Unraid Notifications Card`,description:`View Unraid notification counts, severity alerts, and latest messages`}),Z({tag:`unraid-management-agent-maintenance-card`,editorTag:on,card:class extends Y{static editorTag=on;render(){let e=this.getActiveDevice(),t=this.config.title||e?.name_by_user||e?.name||`Unraid Server`,n=this.getEntity(`last_parity_check`),r=this.getEntity(`next_parity_check`),i=this.getEntity(`parity_check_running`,`binary_sensor`),a=this.getEntity(`parity_valid`,`binary_sensor`),o=this.getEntity(`flash_usage`),s=this.getEntity(`flash_free_space`),c=this.getEntity(`plugins_with_updates`)||this.getEntity(`plugin_updates`),l=this.getEntity(`container_updates_available`),u=i?.state===`on`,d=a?.state===`on`,f=io(s,this.hass?.locale),p=Math.round(Number(o?.state)||0),m=Number(c?.state)||0,h=Number(l?.state)||0,g=m+h,_=n?.attributes?.duration||n?.attributes?.last_duration,v=n?.attributes?.result||n?.state,y=n?.attributes?.errors;return L`
       <ha-card>

@@ -182,6 +182,125 @@ REST = {
         (),
         {"notifications": None, "overview.unread.total": 0},
     ),
+    "notifications-create-created": (
+        "create_notification",
+        (),
+        {
+            "created": True,
+            "deduplicated": False,
+            "id": "Disk_Alert_1767225600.notify",
+            "existing_id": None,
+            "message": "Notification created successfully",
+        },
+    ),
+    "notifications-create-deduplicated": (
+        "create_notification",
+        (),
+        {
+            "created": False,
+            "deduplicated": True,
+            "id": None,
+            "existing_id": "Disk_Alert_1767225600.notify",
+            "message": "Duplicate unread notification already exists",
+        },
+    ),
+    "notifications-archive-all": (
+        "archive_all_notifications",
+        (),
+        {
+            "message": "All notifications archived successfully",
+            "affected_count": 2,
+            "skipped_count": 0,
+            "overview.unread.info": 0,
+            "overview.unread.warning": 0,
+            "overview.unread.alert": 1,
+            "overview.unread.total": 1,
+            "overview.archive.info": 2,
+            "overview.archive.total": 2,
+        },
+    ),
+    "notifications-unarchive-all": (
+        "unarchive_all_notifications",
+        (),
+        {
+            "message": "Processed 1 notification(s), skipped 1",
+            "affected_count": 1,
+            "skipped_count": 1,
+            "overview.unread.warning": 2,
+            "overview.unread.total": 2,
+            "overview.archive.warning": 1,
+            "overview.archive.total": 1,
+        },
+    ),
+    "notifications-archive-batch": (
+        "archive_notifications_batch",
+        (["sample_unread.notify", "missing.notify"],),
+        {
+            "succeeded": 1,
+            "failed": 1,
+            "skipped": 0,
+            "results.0.id": "sample_unread.notify",
+            "results.0.status": "succeeded",
+            "results.0.message": None,
+            "results.1.id": "missing.notify",
+            "results.1.status": "failed",
+            "results.1.message": "notification not found",
+            "overview.unread.total": 0,
+            "overview.archive.warning": 1,
+            "overview.archive.total": 1,
+        },
+    ),
+    "notifications-unarchive-batch": (
+        "unarchive_notifications_batch",
+        (["sample_archived.notify", "live_copy.notify", "missing.notify"],),
+        {
+            "succeeded": 1,
+            "failed": 1,
+            "skipped": 1,
+            "results.0.id": "sample_archived.notify",
+            "results.0.status": "succeeded",
+            "results.1.id": "live_copy.notify",
+            "results.1.status": "skipped",
+            "results.1.message": "notification already exists in unread",
+            "results.2.id": "missing.notify",
+            "results.2.status": "failed",
+            "results.2.message": "archived notification not found",
+            "overview.unread.total": 2,
+            "overview.archive.total": 1,
+        },
+    ),
+    "notifications-archive-purge": (
+        "purge_archived_notifications",
+        (),
+        {
+            "message": "Archived notifications purged successfully",
+            "affected_count": 2,
+            "skipped_count": 0,
+            "overview.unread.alert": 1,
+            "overview.unread.total": 1,
+            "overview.archive.total": 0,
+        },
+    ),
+    "notifications-warnings-and-alerts": (
+        "get_warnings_and_alerts",
+        (),
+        {
+            "count": 2,
+            "total_unique": 2,
+            "notifications.0.id": "alert_new.notify",
+            "notifications.0.title": "Disk Temp",
+            "notifications.0.subject": "Disk 1",
+            "notifications.0.description": "High temperature",
+            "notifications.0.importance": "alert",
+            "notifications.0.link": "/Main",
+            "notifications.0.type": "unread",
+            "notifications.1.id": "warn_parity.notify",
+            "notifications.1.title": "Parity",
+            "notifications.1.subject": "Parity Check",
+            "notifications.1.importance": "warning",
+            "notifications.1.link": None,
+        },
+    ),
     "shares-empty": ("list_shares", (), []),
     "shares-usage": (
         "list_shares",
@@ -429,11 +548,69 @@ ERRORS = {
 }
 
 
+REST_CALL_OPTIONS = {
+    "notifications-create-created": (
+        {
+            "subject": "Disk 1",
+            "importance": "alert",
+            "title": "Disk Alert",
+            "description": "High temperature",
+            "link": "/Main",
+            "if_unique": True,
+        },
+        {
+            "title": "Disk Alert",
+            "subject": "Disk 1",
+            "description": "High temperature",
+            "importance": "alert",
+            "link": "/Main",
+            "if_unique": True,
+        },
+    ),
+    "notifications-create-deduplicated": (
+        {
+            "subject": "Disk 1",
+            "importance": "alert",
+            "title": "Disk Alert",
+            "description": "High temperature",
+            "link": "/Main",
+            "if_unique": True,
+        },
+        {
+            "title": "Disk Alert",
+            "subject": "Disk 1",
+            "description": "High temperature",
+            "importance": "alert",
+            "link": "/Main",
+            "if_unique": True,
+        },
+    ),
+    "notifications-archive-all": ({"importance": "info"}, None),
+    "notifications-unarchive-all": ({"importance": "warning"}, None),
+    "notifications-archive-batch": (
+        {},
+        {"ids": ["sample_unread.notify", "missing.notify"]},
+    ),
+    "notifications-unarchive-batch": (
+        {},
+        {"ids": ["sample_archived.notify", "live_copy.notify", "missing.notify"]},
+    ),
+    "notifications-archive-purge": ({}, None),
+    "notifications-warnings-and-alerts": ({"limit": 10}, None),
+}
+
+
 @pytest.mark.parametrize("case", REST)
 async def test_rest_contract(case):
     """Assert what the integration consumes from a real REST response."""
     method, args, expected = REST[case]
-    value = await request(case, method, *args)
+    if case in REST_CALL_OPTIONS:
+        kwargs, expected_json = REST_CALL_OPTIONS[case]
+        value = await request(
+            case, method, *args, kwargs=kwargs, expected_json=expected_json
+        )
+    else:
+        value = await request(case, method, *args)
     if isinstance(expected, list):
         assert value == expected
     else:

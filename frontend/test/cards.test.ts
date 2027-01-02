@@ -2144,7 +2144,95 @@ describe("Unraid Custom Cards", () => {
     expect(card.shadowRoot?.innerHTML).toContain("Notifications Center");
     expect(card.shadowRoot?.innerHTML).toContain("Critical Issues");
     expect(card.shadowRoot?.innerHTML).toContain("Action Required");
+    // Without the archive_all_notifications control entity, no mutating action buttons render
+    expect(card.shadowRoot?.textContent).not.toContain("Archive All");
+    expect(card.shadowRoot?.textContent).not.toContain("Purge Archive");
     document.body.removeChild(card);
+  });
+
+  it("UnraidNotificationsCard dispatches bulk archive, importance archive, and confirmed purge actions", async () => {
+    const mockHass = createMockHass();
+    mockHass.callService = vi.fn(async () => undefined);
+    mockHass.states["sensor.cube_notifications"] = {
+      entity_id: "sensor.cube_notifications",
+      state: "3",
+      attributes: { unread_count: 3, archived_count: 4, total_count: 7 },
+      last_changed: "2026-01-01T00:00:00Z",
+      last_updated: "2026-01-01T00:00:00Z",
+    };
+    mockHass.states["button.cube_archive_all_notifications"] = {
+      entity_id: "button.cube_archive_all_notifications",
+      state: "unknown",
+      attributes: {},
+      last_changed: "2026-01-01T00:00:00Z",
+      last_updated: "2026-01-01T00:00:00Z",
+    };
+    mockHass.entities!["sensor.cube_notifications"] = {
+      entity_id: "sensor.cube_notifications",
+      device_id: "dev_1",
+      platform: "unraid_management_agent",
+      translation_key: "notifications",
+    };
+    mockHass.entities!["button.cube_archive_all_notifications"] = {
+      entity_id: "button.cube_archive_all_notifications",
+      device_id: "dev_1",
+      platform: "unraid_management_agent",
+      translation_key: "archive_all_notifications",
+    };
+
+    const card = new UnraidNotificationsCard();
+    card.setConfig({ type: "custom:unraid-management-agent-notifications-card" });
+    card.hass = mockHass;
+    document.body.appendChild(card);
+    try {
+      await card.updateComplete;
+      const buttons = () =>
+        Array.from(card.shadowRoot!.querySelectorAll<HTMLButtonElement>("button"));
+      const findBtn = (label: string) =>
+        buttons().find((b) => b.textContent?.trim() === label);
+
+      const archiveNotices = findBtn("Archive Notices");
+      expect(archiveNotices).toBeDefined();
+      archiveNotices!.click();
+      await Promise.resolve();
+      await card.updateComplete;
+      expect(mockHass.callService).toHaveBeenCalledWith(
+        "unraid_management_agent",
+        "archive_notifications",
+        { config_entry_id: "uuid-1234", importance: "info" }
+      );
+
+      const archiveAll = findBtn("Archive All");
+      expect(archiveAll).toBeDefined();
+      archiveAll!.click();
+      await Promise.resolve();
+      await card.updateComplete;
+      expect(mockHass.callService).toHaveBeenCalledWith(
+        "unraid_management_agent",
+        "archive_notifications",
+        { config_entry_id: "uuid-1234" }
+      );
+
+      const purgeBtn = findBtn("Purge Archive (4)");
+      expect(purgeBtn).toBeDefined();
+      purgeBtn!.click();
+      await card.updateComplete;
+      // Purge must require confirmation before calling the service
+      expect(mockHass.callService).toHaveBeenCalledTimes(2);
+
+      const confirmPurge = findBtn("Purge");
+      expect(confirmPurge).toBeDefined();
+      confirmPurge!.click();
+      await Promise.resolve();
+      await card.updateComplete;
+      expect(mockHass.callService).toHaveBeenCalledWith(
+        "unraid_management_agent",
+        "purge_archived_notifications",
+        { config_entry_id: "uuid-1234" }
+      );
+    } finally {
+      card.remove();
+    }
   });
 
   it("renders UnraidMaintenanceCard with flash and parity telemetry", async () => {

@@ -260,3 +260,122 @@ parity_check_resume:
   description: Resume a paused parity check
   fields:
     config_entry_id: *configured_server
+
+# Notification Services
+create_notification:
+  name: Create Notification
+  description: Create a system notification on the Unraid server, optionally suppressing duplicates
+  response:
+    optional: true
+  fields:
+    config_entry_id: *configured_server
+    subject:
+      name: Subject
+      description: Notification subject line
+      required: true
+      example: "Backup Complete"
+      selector:
+        text:
+    message:
+      name: Message
+      description: Notification description/body text
+      required: true
+      example: "Nightly backup finished successfully"
+      selector:
+        text:
+          multiline: true
+    importance:
+      name: Importance
+      description: Notification severity level
+      required: false
+      default: "info"
+      selector:
+        select:
+          options:
+            - "info"
+            - "normal"
+            - "warning"
+            - "alert"
+    title:
+      name: Title
+      description: Optional notification title/event header (defaults to subject)
+      required: false
+      example: "Backup"
+      selector:
+        text:
+    link:
+      name: Link
+      description: Optional Unraid web UI path to open from the notification
+      required: false
+      example: "/Dashboard"
+      selector:
+        text:
+    if_unique:
+      name: Deduplicate (If Unique)
+      description: Suppress creating a duplicate if an identical unread notification already exists
+      required: false
+      default: false
+      selector:
+        boolean:
+
+archive_notifications:
+  name: Archive Notifications
+  description: Archive unread notifications in bulk (optionally filtered by importance) or by specific IDs
+  response:
+    optional: true
+  fields:
+    config_entry_id: *configured_server
+    importance:
+      name: Importance
+      description: Optional severity filter (mutually exclusive with notification_ids)
+      required: false
+      selector:
+        select:
+          options:
+            - "info"
+            - "normal"
+            - "warning"
+            - "alert"
+    notification_ids:
+      name: Notification IDs
+      description: Specific unread notification IDs to archive (1-200, mutually exclusive with importance)
+      required: false
+      example:
+        - "Disk_Alert_1767225600.notify"
+      selector:
+        object:
+
+unarchive_notifications:
+  name: Unarchive Notifications
+  description: Restore archived notifications in bulk (optionally filtered by importance) or by specific IDs
+  response:
+    optional: true
+  fields:
+    config_entry_id: *configured_server
+    importance:
+      name: Importance
+      description: Optional severity filter (mutually exclusive with notification_ids)
+      required: false
+      selector:
+        select:
+          options:
+            - "info"
+            - "normal"
+            - "warning"
+            - "alert"
+    notification_ids:
+      name: Notification IDs
+      description: Specific archived notification IDs to restore (1-200, mutually exclusive with importance)
+      required: false
+      example:
+        - "Disk_Alert_1767225600.notify"
+      selector:
+        object:
+
+purge_archived_notifications:
+  name: Purge Archived Notifications
+  description: Permanently delete all archived notifications while keeping unread notifications
+  response:
+    optional: true
+  fields:
+    config_entry_id: *configured_server
