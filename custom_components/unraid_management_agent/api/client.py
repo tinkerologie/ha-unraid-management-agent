@@ -87,6 +87,9 @@ from .models import (
     NetworkServicesStatus,
     NICList,
     Notification,
+    NotificationBatchResponse,
+    NotificationBulkResponse,
+    NotificationCreateResponse,
     NotificationOverview,
     NotificationsResponse,
     NUTInfo,
@@ -124,6 +127,7 @@ from .models import (
     VMInfo,
     VMSettings,
     VMSnapshotList,
+    WarningsAndAlertsResponse,
     ZFSArcStats,
     ZFSDataset,
     ZFSPool,
@@ -1799,15 +1803,21 @@ class UnraidClient:
 
     # Notification endpoints
 
-    async def list_notifications(self) -> NotificationsResponse:
+    async def list_notifications(
+        self, importance: str | None = None
+    ) -> NotificationsResponse:
         """
-        List all notifications.
+        List all notifications, optionally filtered by importance.
+
+        Args:
+            importance: Optional importance filter (alert, warning, info, normal)
 
         Returns:
             Notifications response
 
         """
-        data = await self._request("GET", "/notifications")
+        params = {"importance": importance} if importance is not None else None
+        data = await self._request("GET", "/notifications", params=params)
         return NotificationsResponse.model_validate(data)
 
     async def list_unread_notifications(self) -> NotificationsResponse:
@@ -1843,6 +1853,25 @@ class UnraidClient:
         data = await self._request("GET", "/notifications/overview")
         return NotificationOverview.model_validate(data)
 
+    async def get_warnings_and_alerts(
+        self, limit: int | None = None
+    ) -> WarningsAndAlertsResponse:
+        """
+        Get deduplicated unread warnings and alerts ordered newest-first.
+
+        Args:
+            limit: Optional maximum notifications to return (1-200)
+
+        Returns:
+            Deduplicated unread warnings and alerts response
+
+        """
+        params = {"limit": limit} if limit is not None else None
+        data = await self._request(
+            "GET", "/notifications/warnings-and-alerts", params=params
+        )
+        return WarningsAndAlertsResponse.model_validate(data)
+
     async def get_notification(self, notification_id: str) -> Notification:
         """
         Get a specific notification.
@@ -1863,27 +1892,49 @@ class UnraidClient:
     async def create_notification(
         self,
         subject: str,
-        message: str,
-        importance: str = "normal",
-    ) -> Notification:
+        message: str = "",
+        importance: str = "info",
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        link: str | None = None,
+        if_unique: bool = False,
+    ) -> NotificationCreateResponse:
         """
-        Create a new notification.
+        Create a new notification, optionally deduplicating against unread copies.
 
         Args:
             subject: Notification subject
-            message: Notification message
-            importance: Importance level (normal, alert, warning)
+            message: Notification description/body (used when description is omitted)
+            importance: Importance level (info, normal, warning, alert)
+            title: Notification title/event header (defaults to subject)
+            description: Notification description (overrides message when provided)
+            link: Optional Unraid web UI link path
+            if_unique: Suppress duplicate creation when an equivalent unread exists
 
         Returns:
-            Created notification
+            Notification creation result (201 Created, 200 deduplicated, or legacy)
 
         """
+        effective_title = title if title is not None else subject
+        effective_description = description if description is not None else message
+        payload: dict[str, Any] = {
+            "title": effective_title,
+            "subject": subject,
+            "description": effective_description,
+            "importance": importance,
+        }
+        if link:
+            payload["link"] = link
+        if if_unique:
+            payload["if_unique"] = True
+
         data = await self._request(
             "POST",
             "/notifications",
-            data={"subject": subject, "message": message, "importance": importance},
+            data=payload,
         )
-        return Notification.model_validate(data)
+        return NotificationCreateResponse.model_validate(data)
 
     async def delete_notification(
         self, notification_id: str, archived: bool = False
@@ -1935,16 +1986,88 @@ class UnraidClient:
         )
         return ActionResponse.model_validate(data)
 
-    async def archive_all_notifications(self) -> ActionResponse:
+    async def archive_all_notifications(
+        self, importance: str | None = None
+    ) -> NotificationBulkResponse:
         """
-        Archive all unread notifications.
+        Archive all unread notifications, optionally filtered by importance.
+
+        Args:
+            importance: Optional importance filter (alert, warning, info, normal)
 
         Returns:
-            Success response
+            Bulk notification operation result
 
         """
-        data = await self._request("POST", "/notifications/archive/all")
-        return ActionResponse.model_validate(data)
+        params = {"importance": importance} if importance is not None else None
+        data = await self._request("POST", "/notifications/archive/all", params=params)
+        return NotificationBulkResponse.model_validate(data)
+
+    async def unarchive_all_notifications(
+        self, importance: str | None = None
+    ) -> NotificationBulkResponse:
+        """
+        Unarchive all archived notifications, optionally filtered by importance.
+
+        Args:
+            importance: Optional importance filter (alert, warning, info, normal)
+
+        Returns:
+            Bulk notification operation result including skipped_count
+
+        """
+        params = {"importance": importance} if importance is not None else None
+        data = await self._request(
+            "POST", "/notifications/unarchive/all", params=params
+        )
+        return NotificationBulkResponse.model_validate(data)
+
+    async def archive_notifications_batch(
+        self, ids: list[str]
+    ) -> NotificationBatchResponse:
+        """
+        Archive a batch of notification IDs continue-on-error.
+
+        Args:
+            ids: List of notification IDs to archive (1-200 items)
+
+        Returns:
+            Batch notification operation result with per-ID outcomes
+
+        """
+        data = await self._request(
+            "POST", "/notifications/archive/batch", data={"ids": ids}
+        )
+        return NotificationBatchResponse.model_validate(data)
+
+    async def unarchive_notifications_batch(
+        self, ids: list[str]
+    ) -> NotificationBatchResponse:
+        """
+        Unarchive a batch of notification IDs continue-on-error.
+
+        Args:
+            ids: List of notification IDs to unarchive (1-200 items)
+
+        Returns:
+            Batch notification operation result with per-ID outcomes
+
+        """
+        data = await self._request(
+            "POST", "/notifications/unarchive/batch", data={"ids": ids}
+        )
+        return NotificationBatchResponse.model_validate(data)
+
+    async def purge_archived_notifications(self) -> NotificationBulkResponse:
+        """
+        Delete all archived notification files while preserving unread notifications.
+
+        Returns:
+            Bulk notification operation result
+
+        """
+        data = await self._request("DELETE", "/notifications/archive")
+        return NotificationBulkResponse.model_validate(data)
 
     # Unassigned devices endpoints
 

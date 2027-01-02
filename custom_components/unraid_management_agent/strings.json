@@ -1049,6 +1049,30 @@
     },
     "flash_backup_failed": {
       "message": "Failed to create flash drive backup."
+    },
+    "create_notification_failed": {
+      "message": "Failed to create notification"
+    },
+    "archive_notifications_failed": {
+      "message": "Failed to archive notifications"
+    },
+    "unarchive_notifications_failed": {
+      "message": "Failed to unarchive notifications"
+    },
+    "purge_archived_notifications_failed": {
+      "message": "Failed to purge archived notifications"
+    },
+    "invalid_notification_input": {
+      "message": "Notification subject and title cannot be empty."
+    },
+    "invalid_notification_ids": {
+      "message": "Provide between 1 and 200 non-empty notification IDs."
+    },
+    "notification_filter_conflict": {
+      "message": "Specify either importance or notification_ids, not both."
+    },
+    "invalid_service_input": {
+      "message": "The Unraid server rejected the action input: {detail}"
     }
   },
   "services": {
@@ -1374,6 +1398,86 @@
           "name": "Compression level",
           "description": "Optional ZIP compression level (0 for store only, 1-9 for deflate; defaults to 6)"
         },
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        }
+      }
+    },
+    "create_notification": {
+      "name": "Create Notification",
+      "description": "Create a system notification on the Unraid server, optionally suppressing duplicates",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Notification subject line"
+        },
+        "message": {
+          "name": "Message",
+          "description": "Notification description/body text"
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Notification severity level"
+        },
+        "title": {
+          "name": "Title",
+          "description": "Optional notification title/event header (defaults to subject)"
+        },
+        "link": {
+          "name": "Link",
+          "description": "Optional Unraid web UI path to open from the notification"
+        },
+        "if_unique": {
+          "name": "Deduplicate (If Unique)",
+          "description": "Suppress creating a duplicate if an identical unread notification already exists"
+        }
+      }
+    },
+    "archive_notifications": {
+      "name": "Archive Notifications",
+      "description": "Archive unread notifications in bulk (optionally filtered by importance) or by specific IDs",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Optional severity filter (mutually exclusive with notification_ids)"
+        },
+        "notification_ids": {
+          "name": "Notification IDs",
+          "description": "Specific unread notification IDs to archive (1-200, mutually exclusive with importance)"
+        }
+      }
+    },
+    "unarchive_notifications": {
+      "name": "Unarchive Notifications",
+      "description": "Restore archived notifications in bulk (optionally filtered by importance) or by specific IDs",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Optional severity filter (mutually exclusive with notification_ids)"
+        },
+        "notification_ids": {
+          "name": "Notification IDs",
+          "description": "Specific archived notification IDs to restore (1-200, mutually exclusive with importance)"
+        }
+      }
+    },
+    "purge_archived_notifications": {
+      "name": "Purge Archived Notifications",
+      "description": "Permanently delete all archived notifications while keeping unread notifications",
+      "fields": {
         "config_entry_id": {
           "name": "Unraid server",
           "description": "The configured Unraid server to control."

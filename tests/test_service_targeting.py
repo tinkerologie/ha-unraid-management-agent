@@ -62,6 +62,37 @@ async def configured_servers(
             ("update_containers", (["shared"],), {"force": False}),
         ),
         ("array_stop", {}, ("stop_array", (), {})),
+        (
+            "create_notification",
+            {"subject": "Disk 1", "message": "Warm", "importance": "warning"},
+            (
+                "create_notification",
+                (),
+                {
+                    "subject": "Disk 1",
+                    "message": "Warm",
+                    "importance": "warning",
+                    "title": None,
+                    "link": None,
+                    "if_unique": False,
+                },
+            ),
+        ),
+        (
+            "archive_notifications",
+            {"importance": "info"},
+            ("archive_all_notifications", (), {"importance": "info"}),
+        ),
+        (
+            "unarchive_notifications",
+            {"notification_ids": ["a.notify"]},
+            ("unarchive_notifications_batch", (["a.notify"],), {}),
+        ),
+        (
+            "purge_archived_notifications",
+            {},
+            ("purge_archived_notifications", (), {}),
+        ),
     ],
 )
 async def test_selected_server_owns_action_and_refresh(
@@ -129,9 +160,13 @@ def test_all_actions_expose_the_same_server_selector():
     services = yaml.safe_load((root / "services.yaml").read_text())
     strings = json.loads((root / "strings.json").read_text())
     translated = json.loads((root / "translations" / "en.json").read_text())
-    assert len(services) == 24
+    assert len(services) == 28
     assert "containers_update" in services
     assert "backup_flash_drive" in services
+    assert "create_notification" in services
+    assert "archive_notifications" in services
+    assert "unarchive_notifications" in services
+    assert "purge_archived_notifications" in services
     assert (
         services.keys() == strings["services"].keys() == translated["services"].keys()
     )

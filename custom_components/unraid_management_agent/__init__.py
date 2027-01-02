@@ -91,6 +91,16 @@ ATTR_WAIT_SECONDS: Final = "wait_seconds"
 ATTR_REMOVE_IMAGE: Final = "remove_image"
 ATTR_DESTINATION_DIR: Final = "destination_dir"
 ATTR_COMPRESSION_LEVEL: Final = "compression_level"
+ATTR_SUBJECT: Final = "subject"
+ATTR_MESSAGE: Final = "message"
+ATTR_IMPORTANCE: Final = "importance"
+ATTR_TITLE: Final = "title"
+ATTR_LINK: Final = "link"
+ATTR_IF_UNIQUE: Final = "if_unique"
+ATTR_NOTIFICATION_IDS: Final = "notification_ids"
+
+_NOTIFICATION_IMPORTANCES: Final = ("info", "normal", "warning", "alert")
+_MAX_NOTIFICATION_BATCH_SIZE: Final = 200
 
 # Service schemas
 SERVICE_CONTAINER_SCHEMA = probatio.Schema(
@@ -146,6 +156,30 @@ SERVICE_FLASH_BACKUP_SCHEMA = probatio.Schema(
         probatio.Required(ATTR_DESTINATION_DIR): cv.string,
         probatio.Optional(ATTR_COMPRESSION_LEVEL): probatio.All(
             probatio.Coerce(int), probatio.Range(min=0, max=9)
+        ),
+    }
+)
+
+SERVICE_CREATE_NOTIFICATION_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_SUBJECT): cv.string,
+        probatio.Required(ATTR_MESSAGE): cv.string,
+        probatio.Optional(ATTR_IMPORTANCE, default="info"): probatio.In(
+            _NOTIFICATION_IMPORTANCES
+        ),
+        probatio.Optional(ATTR_TITLE): cv.string,
+        probatio.Optional(ATTR_LINK): cv.string,
+        probatio.Optional(ATTR_IF_UNIQUE, default=False): cv.boolean,
+    }
+)
+
+SERVICE_NOTIFICATIONS_BULK_OR_BATCH_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Optional(ATTR_IMPORTANCE): probatio.In(_NOTIFICATION_IMPORTANCES),
+        probatio.Optional(ATTR_NOTIFICATION_IDS): probatio.All(
+            cv.ensure_list, [cv.string]
         ),
     }
 )
@@ -900,6 +934,17 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             raise insufficient_permissions_error(
                 coordinator.config_entry.title
             ) from err
+        except UnraidValidationError as err:
+            _LOGGER.warning(
+                "Service %s rejected by Unraid validation: %s",
+                translation_key,
+                err,
+            )
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_service_input",
+                translation_placeholders={"detail": str(err)},
+            ) from err
         except Exception as err:
             _LOGGER.error("Service %s failed: %s", translation_key, err)
             raise HomeAssistantError(
@@ -907,7 +952,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 translation_key=translation_key,
                 translation_placeholders=placeholders,
             ) from err
-        return result
+        else:
+            return result
 
     # Service definitions: (service_name, api_method_name, translation_key, schema, id_attr, id_placeholder)
     container_services: list[tuple[str, str, str]] = [
@@ -1158,6 +1204,164 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             response_data["timestamp"] = result.timestamp
         return response_data
 
+    def _validate_notification_ids(raw_ids: list[str]) -> list[str]:
+        """Validate batch notification IDs before calling the agent."""
+        if (
+            not raw_ids
+            or len(raw_ids) > _MAX_NOTIFICATION_BATCH_SIZE
+            or any(not item.strip() for item in raw_ids)
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_notification_ids",
+            )
+        return raw_ids
+
+    def _serialize_bulk_notification_response(result: Any) -> ServiceResponse:
+        """Convert NotificationBulkResponse (or mock/legacy response) to ServiceResponse."""
+        return {
+            "message": getattr(result, "message", None),
+            "affected_count": getattr(result, "affected_count", 0),
+            "skipped_count": getattr(result, "skipped_count", 0),
+        }
+
+    def _serialize_batch_notification_response(result: Any) -> ServiceResponse:
+        """Convert NotificationBatchResponse to ServiceResponse."""
+        items = getattr(result, "results", None) or []
+        return {
+            "succeeded": getattr(result, "succeeded", 0),
+            "failed": getattr(result, "failed", 0),
+            "skipped": getattr(result, "skipped", 0),
+            "results": [
+                {
+                    "id": getattr(item, "id", None),
+                    "status": getattr(item, "status", None),
+                    "message": getattr(item, "message", None),
+                }
+                for item in items
+            ],
+        }
+
+    async def _handle_create_notification(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        subject: str = call.data[ATTR_SUBJECT]
+        message: str = call.data[ATTR_MESSAGE]
+        importance: str = call.data[ATTR_IMPORTANCE]
+        title: str | None = call.data.get(ATTR_TITLE)
+        link: str | None = call.data.get(ATTR_LINK)
+        if_unique: bool = call.data[ATTR_IF_UNIQUE]
+
+        effective_title = title if title is not None else subject
+        if not subject.strip() or not effective_title.strip():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_notification_input",
+            )
+
+        async def _api_call() -> Any:
+            return await coordinator.client.create_notification(
+                subject=subject,
+                message=message,
+                importance=importance,
+                title=title,
+                link=link,
+                if_unique=if_unique,
+            )
+
+        result = await _async_service_call(
+            coordinator,
+            _api_call,
+            "create_notification_failed",
+        )
+        return {
+            "created": getattr(result, "created", True),
+            "deduplicated": getattr(result, "deduplicated", False),
+            "id": getattr(result, "id", None),
+            "existing_id": getattr(result, "existing_id", None),
+            "message": getattr(result, "message", None),
+        }
+
+    async def _handle_archive_notifications(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        importance: str | None = call.data.get(ATTR_IMPORTANCE)
+        notification_ids: list[str] | None = call.data.get(ATTR_NOTIFICATION_IDS)
+        if importance is not None and notification_ids is not None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="notification_filter_conflict",
+            )
+
+        if notification_ids is not None:
+            validated_ids = _validate_notification_ids(notification_ids)
+
+            async def _batch_call() -> Any:
+                return await coordinator.client.archive_notifications_batch(
+                    validated_ids
+                )
+
+            batch_result = await _async_service_call(
+                coordinator, _batch_call, "archive_notifications_failed"
+            )
+            return _serialize_batch_notification_response(batch_result)
+
+        async def _bulk_call() -> Any:
+            return await coordinator.client.archive_all_notifications(
+                importance=importance
+            )
+
+        bulk_result = await _async_service_call(
+            coordinator, _bulk_call, "archive_notifications_failed"
+        )
+        return _serialize_bulk_notification_response(bulk_result)
+
+    async def _handle_unarchive_notifications(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        importance: str | None = call.data.get(ATTR_IMPORTANCE)
+        notification_ids: list[str] | None = call.data.get(ATTR_NOTIFICATION_IDS)
+        if importance is not None and notification_ids is not None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="notification_filter_conflict",
+            )
+
+        if notification_ids is not None:
+            validated_ids = _validate_notification_ids(notification_ids)
+
+            async def _batch_call() -> Any:
+                return await coordinator.client.unarchive_notifications_batch(
+                    validated_ids
+                )
+
+            batch_result = await _async_service_call(
+                coordinator, _batch_call, "unarchive_notifications_failed"
+            )
+            return _serialize_batch_notification_response(batch_result)
+
+        async def _bulk_call() -> Any:
+            return await coordinator.client.unarchive_all_notifications(
+                importance=importance
+            )
+
+        bulk_result = await _async_service_call(
+            coordinator, _bulk_call, "unarchive_notifications_failed"
+        )
+        return _serialize_bulk_notification_response(bulk_result)
+
+    async def _handle_purge_archived_notifications(
+        call: ServiceCall,
+    ) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+
+        async def _api_call() -> Any:
+            return await coordinator.client.purge_archived_notifications()
+
+        result = await _async_service_call(
+            coordinator,
+            _api_call,
+            "purge_archived_notifications_failed",
+        )
+        return _serialize_bulk_notification_response(result)
+
     hass.services.async_register(
         DOMAIN,
         "container_remove",
@@ -1184,6 +1388,34 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         schema=SERVICE_FLASH_BACKUP_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+    hass.services.async_register(
+        DOMAIN,
+        "create_notification",
+        _handle_create_notification,
+        schema=SERVICE_CREATE_NOTIFICATION_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "archive_notifications",
+        _handle_archive_notifications,
+        schema=SERVICE_NOTIFICATIONS_BULK_OR_BATCH_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "unarchive_notifications",
+        _handle_unarchive_notifications,
+        schema=SERVICE_NOTIFICATIONS_BULK_OR_BATCH_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "purge_archived_notifications",
+        _handle_purge_archived_notifications,
+        schema=SERVICE_SERVER_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
-    total = len(container_services) + len(vm_services) + len(no_arg_services) + 4
+    total = len(container_services) + len(vm_services) + len(no_arg_services) + 8
     _LOGGER.info("Registered %d services for Unraid Management Agent", total)
