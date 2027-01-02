@@ -2750,3 +2750,164 @@ describe("Home Assistant locale formatting", () => {
     }
   });
 });
+
+describe("Operational health and array degradation indicators (#364)", () => {
+  it("renders Array Degraded badge and breakdown row in UnraidStorageCard when array_degraded is on", async () => {
+    const card = new UnraidStorageCard();
+    card.setConfig({ type: "custom:unraid-management-agent-storage-card" });
+    const mockHass = createMockHass();
+    mockHass.states["binary_sensor.cube_array_degraded"] = {
+      entity_id: "binary_sensor.cube_array_degraded",
+      state: "on",
+      attributes: {
+        friendly_name: "Cube Array Degraded",
+        device_class: "problem",
+        num_disabled_disks: 1,
+        num_invalid_disks: 1,
+        num_missing_disks: 1,
+        num_unmountable_disks: 1,
+        fs_state: "Started",
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    card.hass = withMockRegistry(mockHass);
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const text = card.shadowRoot?.textContent ?? "";
+    expect(text).toContain("Array Degraded");
+    expect(text).toContain("1 disabled");
+    expect(text).toContain("1 invalid");
+    expect(text).toContain("1 missing");
+    expect(text).toContain("1 unmountable");
+    expect(text).toContain("FS: Started");
+
+    let moreInfoEntityId: string | undefined;
+    card.addEventListener("hass-more-info", ((e: CustomEvent) => {
+      moreInfoEntityId = e.detail?.entityId;
+    }) as EventListener);
+    const degradedRow = card.shadowRoot?.querySelector(
+      'button[data-health-alert="array_degraded"]'
+    ) as HTMLButtonElement | null;
+    expect(degradedRow).not.toBeNull();
+    degradedRow!.click();
+    expect(moreInfoEntityId).toBe("binary_sensor.cube_array_degraded");
+
+    document.body.removeChild(card);
+  });
+
+  it("hides Array Degraded indicator in UnraidStorageCard when array_degraded is off or unavailable", async () => {
+    for (const state of ["off", "unavailable"]) {
+      const card = new UnraidStorageCard();
+      card.setConfig({ type: "custom:unraid-management-agent-storage-card" });
+      const mockHass = createMockHass();
+      mockHass.states["binary_sensor.cube_array_degraded"] = {
+        entity_id: "binary_sensor.cube_array_degraded",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      card.hass = withMockRegistry(mockHass);
+      document.body.appendChild(card);
+      await card.updateComplete;
+
+      expect(card.shadowRoot?.textContent ?? "").not.toContain("Array Degraded");
+      document.body.removeChild(card);
+    }
+  });
+
+  it("renders Safe Mode, Config Error, and Array Degraded indicators in UnraidServerCard when on", async () => {
+    const card = new UnraidServerCard();
+    card.setConfig({ type: "custom:unraid-management-agent-server-card" });
+    const mockHass = createMockHass();
+    delete mockHass.states["sensor.cube_notifications_unread_alert"];
+    mockHass.states["binary_sensor.cube_safe_mode"] = {
+      entity_id: "binary_sensor.cube_safe_mode",
+      state: "on",
+      attributes: { device_class: "problem", start_mode: "Normal" },
+      last_changed: "",
+      last_updated: "",
+    };
+    mockHass.states["binary_sensor.cube_config_problem"] = {
+      entity_id: "binary_sensor.cube_config_problem",
+      state: "on",
+      attributes: {
+        device_class: "problem",
+        config_error: "invalid",
+        start_mode: "Normal",
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    mockHass.states["binary_sensor.cube_array_degraded"] = {
+      entity_id: "binary_sensor.cube_array_degraded",
+      state: "on",
+      attributes: { device_class: "problem", num_disabled_disks: 1 },
+      last_changed: "",
+      last_updated: "",
+    };
+    card.hass = withMockRegistry(mockHass);
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const text = card.shadowRoot?.textContent ?? "";
+    expect(text).toContain("Safe Mode");
+    expect(text).toContain("Config Error");
+    expect(text).toContain("Array Degraded");
+    expect(text).not.toContain("Normal • Healthy");
+
+    let moreInfoEntityId: string | undefined;
+    card.addEventListener("hass-more-info", ((e: CustomEvent) => {
+      moreInfoEntityId = e.detail?.entityId;
+    }) as EventListener);
+    const healthBtn = card.shadowRoot?.querySelector(
+      'button[data-health-summary]'
+    ) as HTMLButtonElement | null;
+    expect(healthBtn).not.toBeNull();
+    healthBtn!.click();
+    expect(moreInfoEntityId).toBe("binary_sensor.cube_config_problem");
+
+    document.body.removeChild(card);
+  });
+
+  it("keeps Normal • Healthy in UnraidServerCard when health problem sensors are off or unavailable", async () => {
+    for (const state of ["off", "unavailable"]) {
+      const card = new UnraidServerCard();
+      card.setConfig({ type: "custom:unraid-management-agent-server-card" });
+      const mockHass = createMockHass();
+      mockHass.states["binary_sensor.cube_safe_mode"] = {
+        entity_id: "binary_sensor.cube_safe_mode",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      mockHass.states["binary_sensor.cube_config_problem"] = {
+        entity_id: "binary_sensor.cube_config_problem",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      mockHass.states["binary_sensor.cube_array_degraded"] = {
+        entity_id: "binary_sensor.cube_array_degraded",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      card.hass = withMockRegistry(mockHass);
+      document.body.appendChild(card);
+      await card.updateComplete;
+
+      const text = card.shadowRoot?.textContent ?? "";
+      expect(text).toContain("Normal • Healthy");
+      expect(text).not.toContain("Safe Mode");
+      expect(text).not.toContain("Config Error");
+      expect(text).not.toContain("Array Degraded");
+      document.body.removeChild(card);
+    }
+  });
+});

@@ -433,6 +433,20 @@ class SystemInfo(BaseModel):
     openssl_version: str | None = Field(None, description="OpenSSL version")
     kernel_version: str | None = Field(None, description="Kernel version")
 
+    # Boot & Configuration Health (from var.ini; omitted when unavailable)
+    safe_mode: bool | None = Field(
+        None, description="Whether the server booted in Safe Mode"
+    )
+    start_mode: str | None = Field(
+        None, description="Unraid boot start mode (e.g., 'Normal', 'Safe')"
+    )
+    config_valid: bool | None = Field(
+        None, description="Whether the Unraid license and configuration are valid"
+    )
+    config_error: str | None = Field(
+        None, description="Configuration error reason when config_valid is False"
+    )
+
     # Virtualization Features
     hvm_enabled: bool | None = Field(
         None, description="Hardware virtualization (HVM) enabled"
@@ -580,6 +594,23 @@ class ArrayStatus(BaseModel):
     num_disks: CoercedInt = Field(None, description="Total number of disks")
     num_data_disks: CoercedInt = Field(None, description="Number of data disks")
     num_parity_disks: CoercedInt = Field(None, description="Number of parity disks")
+    num_disabled_disks: CoercedInt = Field(
+        None, description="Number of disabled array disks"
+    )
+    num_invalid_disks: CoercedInt = Field(
+        None, description="Number of invalid array disks"
+    )
+    num_missing_disks: CoercedInt = Field(
+        None, description="Number of missing array disks"
+    )
+    num_new_disks: CoercedInt = Field(None, description="Number of new array disks")
+    num_mounted_disks: CoercedInt = Field(
+        None, description="Number of mounted array disks"
+    )
+    num_unmountable_disks: CoercedInt = Field(
+        None, description="Number of unmountable array disks"
+    )
+    fs_state: str | None = Field(None, description="Array filesystem state")
 
     # Capacity (API uses total_bytes, not size_bytes)
     total_bytes: CoercedInt = Field(None, description="Total array size in bytes")

@@ -720,6 +720,22 @@ def _get_array_attrs(data: UnraidData) -> dict[str, Any]:
     if free:
         attrs["free_space"] = format_bytes(free)
 
+    for count_field in (
+        "num_disabled_disks",
+        "num_invalid_disks",
+        "num_missing_disks",
+        "num_new_disks",
+        "num_mounted_disks",
+        "num_unmountable_disks",
+    ):
+        value = getattr(array, count_field, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            attrs[count_field] = value
+
+    fs_state = getattr(array, "fs_state", None)
+    if isinstance(fs_state, str) and fs_state != "":
+        attrs["fs_state"] = fs_state
+
     return attrs
 
 
@@ -2034,6 +2050,20 @@ class UnraidSystemStatusSensor(UnraidBaseEntity, SensorEntity):
             array_state = data.array.state
             if array_state is not None:
                 attrs["array_state"] = array_state
+
+        if data and data.system:
+            safe_mode = getattr(data.system, "safe_mode", None)
+            if isinstance(safe_mode, bool):
+                attrs["safe_mode"] = safe_mode
+            start_mode = getattr(data.system, "start_mode", None)
+            if isinstance(start_mode, str) and start_mode != "":
+                attrs["start_mode"] = start_mode
+            config_valid = getattr(data.system, "config_valid", None)
+            if isinstance(config_valid, bool):
+                attrs["config_valid"] = config_valid
+            config_error = getattr(data.system, "config_error", None)
+            if isinstance(config_error, str) and config_error != "":
+                attrs["config_error"] = config_error
 
         return attrs
 
