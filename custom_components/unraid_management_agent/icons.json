@@ -28,6 +28,25 @@
       "cpu_frequency": {
         "default": "mdi:sine-wave"
       },
+      "cpu_iowait": {
+        "default": "mdi:cpu-64-bit"
+      },
+      "cpu_steal": {
+        "default": "mdi:cpu-64-bit"
+      },
+      "cpu_package_power": {
+        "default": "mdi:flash"
+      },
+      "cpu_package_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "boot_device": {
+        "default": "mdi:usb-flash-drive",
+        "state": {
+          "internal": "mdi:harddisk",
+          "usb": "mdi:usb-flash-drive"
+        }
+      },
       "uptime": {
         "default": "mdi:clock-outline"
       },
@@ -548,6 +567,9 @@
         "default": "mdi:update"
       },
       "flash_healthy": {
+        "default": "mdi:usb-flash-drive"
+      },
+      "boot_flash_internal_setup": {
         "default": "mdi:usb-flash-drive"
       },
       "mover_running": {

@@ -419,6 +419,94 @@ def _get_cpu_attrs(data: UnraidData) -> dict[str, Any]:
     if cpu_mhz:
         attrs["cpu_frequency"] = f"{cpu_mhz:.0f} MHz"
 
+    breakdown = getattr(system, "cpu_breakdown", None)
+    if breakdown is not None:
+        for field_name in (
+            "user",
+            "nice",
+            "system",
+            "idle",
+            "iowait",
+            "irq",
+            "softirq",
+            "steal",
+            "guest",
+        ):
+            value = getattr(breakdown, field_name, None)
+            if isinstance(value, int | float) and not isinstance(value, bool):
+                attrs[f"cpu_{field_name}_percent"] = round(float(value), 1)
+
+    return attrs
+
+
+def _get_cpu_breakdown_field(data: UnraidData, field_name: str) -> float | None:
+    """Get a single numeric percentage field from system.cpu_breakdown."""
+    if not data or not data.system:
+        return None
+    breakdown = getattr(data.system, "cpu_breakdown", None)
+    if breakdown is None:
+        return None
+    value = getattr(breakdown, field_name, None)
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return round(float(value), 1)
+    return None
+
+
+def _get_cpu_iowait(data: UnraidData) -> float | None:
+    """Get CPU I/O wait percentage from coordinator data."""
+    return _get_cpu_breakdown_field(data, "iowait")
+
+
+def _get_cpu_steal(data: UnraidData) -> float | None:
+    """Get CPU steal percentage from coordinator data."""
+    return _get_cpu_breakdown_field(data, "steal")
+
+
+def _get_boot_device(data: UnraidData) -> str | None:
+    """Get current boot device type from coordinator data."""
+    if not data or not data.system_boot:
+        return None
+    device_type = getattr(data.system_boot, "device_type", None)
+    return device_type if isinstance(device_type, str) and device_type else None
+
+
+def _get_boot_device_attrs(data: UnraidData) -> dict[str, Any]:
+    """Get boot device and internal boot eligibility attributes (no serials)."""
+    if not data or not data.system_boot:
+        return {}
+
+    boot = data.system_boot
+    attrs: dict[str, Any] = {}
+    _add_attr_if_set(attrs, "device", getattr(boot, "device", None))
+    _add_attr_if_set(attrs, "filesystem", getattr(boot, "filesystem", None))
+    _add_attr_if_set(attrs, "boot_pool", getattr(boot, "boot_pool", None))
+    _add_attr_if_set(attrs, "boot_pool_type", getattr(boot, "boot_pool_type", None))
+
+    for field_name in (
+        "boot_eligible",
+        "enable_boot_transfer",
+        "boot_size_default_mib",
+        "array_stopped",
+    ):
+        value = getattr(boot, field_name, None)
+        if value is not None:
+            attrs[field_name] = value
+
+    attrs["booted_from_flash_with_internal_boot_setup"] = bool(
+        getattr(boot, "booted_from_flash_with_internal_boot_setup", False)
+    )
+
+    candidates = getattr(boot, "candidate_drives", None)
+    if isinstance(candidates, list):
+        attrs["candidate_drive_count"] = len(candidates)
+        attrs["eligible_candidate_drive_count"] = sum(
+            1 for drive in candidates if getattr(drive, "eligible", False)
+        )
+
+    warnings = getattr(boot, "drive_warnings", None)
+    if isinstance(warnings, list) and warnings:
+        attrs["drive_warnings"] = list(warnings)
+
     return attrs
 
 
@@ -1563,6 +1651,42 @@ SYSTEM_SENSOR_DESCRIPTIONS: tuple[UnraidSensorEntityDescription, ...] = (
             and data.system is not None
             and data.system.swappiness is not None
         ),
+    ),
+    UnraidSensorEntityDescription(
+        key="cpu_iowait",
+        translation_key="cpu_iowait",
+        native_unit_of_measurement=UnitOfRatio.PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:cpu-64-bit",
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=_get_cpu_iowait,
+        available_fn=lambda data: _get_cpu_iowait(data) is not None,
+        supported_fn=lambda data: _get_cpu_iowait(data) is not None,
+    ),
+    UnraidSensorEntityDescription(
+        key="cpu_steal",
+        translation_key="cpu_steal",
+        native_unit_of_measurement=UnitOfRatio.PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:cpu-64-bit",
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=_get_cpu_steal,
+        available_fn=lambda data: _get_cpu_steal(data) is not None,
+        supported_fn=lambda data: _get_cpu_steal(data) is not None,
+    ),
+    UnraidSensorEntityDescription(
+        key="boot_device",
+        translation_key="boot_device",
+        icon="mdi:usb-flash-drive",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_get_boot_device,
+        extra_state_attributes_fn=_get_boot_device_attrs,
+        available_fn=lambda data: _get_boot_device(data) is not None,
+        supported_fn=lambda data: data is not None and data.system_boot is not None,
     ),
 )
 
@@ -5718,8 +5842,173 @@ async def async_setup_entry(
         async_add_entities,
     )
 
+    # Multi-socket per-package CPU telemetry sensors (disabled diagnostic entities).
+    # Created only when more than one package is reported so single-socket hosts
+    # keep only their existing aggregate CPU power and temperature entities.
+    seen_cpu_package_sensors: set[str] = set()
+
+    def _add_cpu_package_sensors() -> None:
+        current_data = coordinator.data
+        if not current_data or not current_data.system:
+            return
+        packages = getattr(current_data.system, "cpu_packages", None)
+        if not isinstance(packages, list) or len(packages) <= 1:
+            return
+        async_prune_seen_names(
+            hass,
+            "sensor",
+            seen_cpu_package_sensors,
+            lambda key: f"{entry.entry_id}_{key}",
+        )
+        new_entities: list[SensorEntity] = []
+        for idx, pkg in enumerate(packages):
+            raw_id = getattr(pkg, "id", None)
+            package_id = (
+                raw_id
+                if isinstance(raw_id, int) and not isinstance(raw_id, bool)
+                else idx
+            )
+            power_value = getattr(pkg, "power_watts", None)
+            if isinstance(power_value, int | float) and not isinstance(
+                power_value, bool
+            ):
+                power_key = f"cpu_package_{package_id}_power"
+                if power_key not in seen_cpu_package_sensors:
+                    seen_cpu_package_sensors.add(power_key)
+                    new_entities.append(
+                        UnraidCPUPackagePowerSensor(coordinator, package_id)
+                    )
+            temp_value = getattr(pkg, "temp_celsius", None)
+            if isinstance(temp_value, int | float) and not isinstance(temp_value, bool):
+                temp_key = f"cpu_package_{package_id}_temperature"
+                if temp_key not in seen_cpu_package_sensors:
+                    seen_cpu_package_sensors.add(temp_key)
+                    new_entities.append(
+                        UnraidCPUPackageTemperatureSensor(coordinator, package_id)
+                    )
+        if new_entities:
+            async_add_entities(new_entities)
+
+    _add_cpu_package_sensors()
+    entry.async_on_unload(
+        coordinator.async_add_listener(callback(_add_cpu_package_sensors))
+    )
+
     _LOGGER.debug("Adding %d Unraid sensor entities", len(entities))
     async_add_entities(entities)
+
+
+class _UnraidCPUPackageSensorBase(UnraidBaseEntity, SensorEntity):
+    """Base class for per-socket CPU package telemetry sensors."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(
+        self,
+        coordinator: UnraidDataUpdateCoordinator,
+        package_id: int,
+        suffix: str,
+    ) -> None:
+        """Initialize the per-package CPU sensor."""
+        super().__init__(coordinator, f"cpu_package_{package_id}_{suffix}")
+        self._package_id = package_id
+        self._attr_translation_placeholders = {"package_id": str(package_id)}
+
+    def _get_package(self) -> Any | None:
+        """Return the matching CPUPackageInfo from coordinator data."""
+        data = self.coordinator.data
+        if not data or not data.system:
+            return None
+        packages = getattr(data.system, "cpu_packages", None)
+        if not isinstance(packages, list):
+            return None
+        for idx, pkg in enumerate(packages):
+            raw_id = getattr(pkg, "id", None)
+            pkg_id = (
+                raw_id
+                if isinstance(raw_id, int) and not isinstance(raw_id, bool)
+                else idx
+            )
+            if pkg_id == self._package_id:
+                return pkg
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return package identity attributes."""
+        pkg = self._get_package()
+        if pkg is None:
+            return {}
+        attrs: dict[str, Any] = {"package_id": self._package_id}
+        _add_attr_if_set(attrs, "package_name", getattr(pkg, "name", None))
+        return attrs
+
+
+class UnraidCPUPackagePowerSensor(_UnraidCPUPackageSensorBase):
+    """Per-socket CPU package power sensor for multi-socket hosts."""
+
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_translation_key = "cpu_package_power"
+
+    def __init__(
+        self,
+        coordinator: UnraidDataUpdateCoordinator,
+        package_id: int,
+    ) -> None:
+        """Initialize the per-package CPU power sensor."""
+        super().__init__(coordinator, package_id, "power")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return package power consumption in watts."""
+        pkg = self._get_package()
+        if pkg is None:
+            return None
+        value = getattr(pkg, "power_watts", None)
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return round(float(value), 1)
+        return None
+
+    @property
+    def available(self) -> bool:
+        """Return True when this package reports power."""
+        return super().available and self.native_value is not None
+
+
+class UnraidCPUPackageTemperatureSensor(_UnraidCPUPackageSensorBase):
+    """Per-socket CPU package temperature sensor for multi-socket hosts."""
+
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_translation_key = "cpu_package_temperature"
+
+    def __init__(
+        self,
+        coordinator: UnraidDataUpdateCoordinator,
+        package_id: int,
+    ) -> None:
+        """Initialize the per-package CPU temperature sensor."""
+        super().__init__(coordinator, package_id, "temperature")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return package temperature in Celsius."""
+        pkg = self._get_package()
+        if pkg is None:
+            return None
+        value = getattr(pkg, "temp_celsius", None)
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return round(float(value), 1)
+        return None
+
+    @property
+    def available(self) -> bool:
+        """Return True when this package reports temperature."""
+        return super().available and self.native_value is not None
 
 
 class UnraidUnassignedDeviceSensor(UnraidBaseEntity, SensorEntity):
