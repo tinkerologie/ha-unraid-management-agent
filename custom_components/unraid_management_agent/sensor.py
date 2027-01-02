@@ -510,6 +510,56 @@ def _get_boot_device_attrs(data: UnraidData) -> dict[str, Any]:
     return attrs
 
 
+def _get_assignable_disks_count(data: UnraidData) -> int | None:
+    """Get count of native assignable physical drives from devs.ini."""
+    if not data or data.assignable_disks is None:
+        return None
+    count = getattr(data.assignable_disks, "count", None)
+    if isinstance(count, int) and not isinstance(count, bool):
+        return count
+    disks = getattr(data.assignable_disks, "disks", None)
+    if isinstance(disks, list):
+        return len(disks)
+    return None
+
+
+def _get_assignable_disks_attrs(data: UnraidData) -> dict[str, Any]:
+    """Get non-sensitive metadata for native assignable disks (no serials/IDs)."""
+    if not data or data.assignable_disks is None:
+        return {}
+
+    disks = getattr(data.assignable_disks, "disks", None)
+    disk_summaries: list[dict[str, Any]] = []
+    if isinstance(disks, list):
+        for disk in disks:
+            summary: dict[str, Any] = {}
+            for key in (
+                "name",
+                "device",
+                "model",
+                "interface_type",
+                "firmware_revision",
+            ):
+                val = getattr(disk, key, None)
+                if isinstance(val, str) and val:
+                    summary[key] = val
+            size_bytes = getattr(disk, "size_bytes", None)
+            if isinstance(size_bytes, int) and not isinstance(size_bytes, bool):
+                summary["size_bytes"] = size_bytes
+                if size_bytes > 0:
+                    summary["size"] = format_bytes(size_bytes)
+            bps = getattr(disk, "bytes_per_sector", None)
+            if isinstance(bps, int) and not isinstance(bps, bool) and bps > 0:
+                summary["bytes_per_sector"] = bps
+            partitions = getattr(disk, "partitions", None)
+            summary["partition_count"] = (
+                len(partitions) if isinstance(partitions, list) else 0
+            )
+            disk_summaries.append(summary)
+
+    return {"disks": disk_summaries}
+
+
 def _get_ram_usage(data: UnraidData) -> float | None:
     """Get RAM usage from coordinator data."""
     if data and data.system:
@@ -1718,6 +1768,19 @@ ARRAY_SENSOR_DESCRIPTIONS: tuple[UnraidSensorEntityDescription, ...] = (
         extra_state_attributes_fn=_get_parity_attrs,
         supported_fn=lambda data: not has_no_array_disks(data),
     ),
+    UnraidSensorEntityDescription(
+        key="assignable_disks",
+        translation_key="assignable_disks",
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:harddisk-plus",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_get_assignable_disks_count,
+        extra_state_attributes_fn=_get_assignable_disks_attrs,
+        available_fn=lambda data: _get_assignable_disks_count(data) is not None,
+        supported_fn=lambda data: (
+            data is not None and data.assignable_disks is not None
+        ),
+    ),
 )
 
 
@@ -2659,6 +2722,51 @@ class UnraidNetworkTXSensor(UnraidNetworkSensorBase):
         return result
 
 
+def _add_disk_kernel_metadata_attrs(attrs: dict[str, Any], disk: Any) -> None:
+    """Append zero-spin-up kernel disk metadata (lsblk) when reported."""
+    firmware = getattr(disk, "firmware_revision", None)
+    if isinstance(firmware, str) and firmware:
+        attrs["firmware_revision"] = firmware
+
+    interface_type = getattr(disk, "interface_type", None)
+    if isinstance(interface_type, str) and interface_type:
+        attrs["interface_type"] = interface_type
+
+    bytes_per_sector = getattr(disk, "bytes_per_sector", None)
+    if (
+        isinstance(bytes_per_sector, int)
+        and not isinstance(bytes_per_sector, bool)
+        and bytes_per_sector > 0
+    ):
+        attrs["bytes_per_sector"] = bytes_per_sector
+
+    partitions = getattr(disk, "partitions", None)
+    if isinstance(partitions, list) and partitions:
+        partition_summaries: list[dict[str, Any]] = []
+        for part in partitions:
+            summary: dict[str, Any] = {}
+            name = getattr(part, "name", None)
+            if isinstance(name, str) and name:
+                summary["name"] = name
+            fs_type = getattr(part, "fs_type", None)
+            if isinstance(fs_type, str) and fs_type:
+                summary["fs_type"] = fs_type
+            size_bytes = getattr(part, "size_bytes", None)
+            if isinstance(size_bytes, int) and not isinstance(size_bytes, bool):
+                summary["size_bytes"] = size_bytes
+            part_label = getattr(part, "part_label", None)
+            if isinstance(part_label, str) and part_label:
+                summary["part_label"] = part_label
+            part_type = getattr(part, "part_type", None)
+            if isinstance(part_type, str) and part_type:
+                summary["part_type"] = part_type
+            if summary:
+                partition_summaries.append(summary)
+        if partition_summaries:
+            attrs["partition_count"] = len(partition_summaries)
+            attrs["partitions"] = partition_summaries
+
+
 class UnraidDiskSensorBase(UnraidBaseEntity, SensorEntity):
     """Base class for disk sensors."""
 
@@ -2743,6 +2851,8 @@ class UnraidDiskUsageSensor(UnraidDiskSensorBase):
             attrs["used_size"] = format_bytes(used)
         if free:
             attrs["free_size"] = format_bytes(free)
+
+        _add_disk_kernel_metadata_attrs(attrs, disk)
 
         return attrs
 
@@ -2834,6 +2944,8 @@ class UnraidDiskHealthSensor(UnraidDiskSensorBase, RestoreEntity):
         temp = disk.temperature_celsius
         if temp is not None and temp > 0:
             attrs["temperature"] = f"{temp} °C"
+
+        _add_disk_kernel_metadata_attrs(attrs, disk)
 
         return attrs
 

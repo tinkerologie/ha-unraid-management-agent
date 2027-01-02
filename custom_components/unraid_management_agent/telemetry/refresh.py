@@ -8,6 +8,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from custom_components.unraid_management_agent.api.exceptions import (
+    UnraidAPIError,
     UnraidAuthenticationError,
     UnraidNotFoundError,
     UnraidTimeoutError,
@@ -16,6 +17,7 @@ from custom_components.unraid_management_agent.api.models import (
     AlertRule,
     AlertsStatusResponse,
     ArrayStatus,
+    AssignableDiskList,
     CollectorStatus,
     ContainerInfo,
     ContainerUpdatesResult,
@@ -77,6 +79,7 @@ class Fetch[T]:
     label: str
     read: Callable[[], Awaitable[T | None]]
     suppress_404: bool = False
+    suppress_statuses: frozenset[int] = frozenset()
     skip_key: str | None = None
     retained: T | None = None
     enabled: bool = True
@@ -100,6 +103,12 @@ class Fetch[T]:
                 isinstance(err, UnraidNotFoundError) or "404" in str(err)
             ):
                 return
+            if (
+                self.suppress_statuses
+                and isinstance(err, UnraidAPIError)
+                and err.status_code in self.suppress_statuses
+            ):
+                return
             _LOGGER.debug("Error fetching %s: %s", self.label, err)
 
 
@@ -110,6 +119,7 @@ class RefreshPlan:
     system: Fetch[SystemInfo]
     array: Fetch[ArrayStatus]
     disks: Fetch[list[DiskInfo]]
+    assignable_disks: Fetch[AssignableDiskList]
     containers: Fetch[list[ContainerInfo]]
     vms: Fetch[list[VMInfo]]
     ups: Fetch[UPSInfo]
@@ -181,6 +191,12 @@ def build_plan(
             source.list_disks,
             skip_key="disks",
             retained=current.disks if current else None,
+        ),
+        assignable_disks=Fetch(
+            "assignable disks",
+            source.list_assignable_disks,
+            suppress_404=True,
+            suppress_statuses=frozenset({503}),
         ),
         containers=Fetch(
             "containers",
@@ -374,6 +390,7 @@ def assemble(plan: RefreshPlan, current: UnraidData | None) -> UnraidData:
         system=plan.system.value,
         array=plan.array.value,
         disks=plan.disks.value,
+        assignable_disks=plan.assignable_disks.value,
         containers=plan.containers.value,
         vms=plan.vms.value,
         ups=plan.ups.value,

@@ -173,6 +173,9 @@
       "array_usage": {
         "name": "Array Usage"
       },
+      "assignable_disks": {
+        "name": "Assignable Disks"
+      },
       "parity_progress": {
         "name": "Parity Check Progress"
       },
