@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Decode `/proc/stat` `cpu_breakdown` and per-socket `cpu_packages` telemetry on `SystemInfo` (REST and WebSocket), surface CPU breakdown percentages as attributes on the existing CPU Usage sensor, and expose disabled-by-default diagnostic sensors for `cpu_iowait`, `cpu_steal`, and multi-socket per-package CPU power and temperature (#365).
+- Support Unraid 7.3+ read-only internal boot eligibility (`GET /api/v1/system/boot`) with graceful `404` suppression on older Management Agents, adding the enabled-by-default `boot_device` diagnostic sensor, the `boot_flash_internal_setup` problem binary sensor, diagnostics redaction for candidate drive serial numbers, and the `Internal boot` glossary definition (#365).
+- Add client-only typed models and methods for host PCI/VFIO (`list_pci_devices(vfio_only=...)`) and USB (`list_usb_devices()`) inventory without creating Home Assistant entities, plus offline producer contract fixtures for CPU telemetry, internal boot, and PCI/USB inventory (#365).
+
 ### Changed
 
 - Migrate `tests/test_update.py` from deprecated `homeassistant.components.update` `ATTR_*` and `SERVICE_INSTALL` constants to `UpdateEntityStateAttribute` and `UpdateService.INSTALL` for Home Assistant 2027.1+/2028.2 readiness (#346, #349).

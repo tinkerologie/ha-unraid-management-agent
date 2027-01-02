@@ -86,7 +86,7 @@ class FixtureSession:
             response.close()
 
 
-async def request(case_id: str, method: str, *args: str, body: bytes | None = None):
+async def request(case_id: str, method: str, *args: Any, body: bytes | None = None):
     """Decode fixture bytes through the public vendored client method."""
     case = (UPSTREAM | LEGACY)[case_id]
     adapter = FixtureSession(case, fixture(case_id) if body is None else body)

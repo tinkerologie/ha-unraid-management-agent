@@ -77,6 +77,7 @@ from .models import (
     NUTInfo,
     ParityHistory,
     ParitySchedule,
+    PCIDeviceList,
     PluginList,
     PluginUpdatesResult,
     ProcessList,
@@ -87,6 +88,7 @@ from .models import (
     ShareConfig,
     ShareInfo,
     StorageTopology,
+    SystemBootInfo,
     SystemInfo,
     SystemServiceList,
     SystemSettings,
@@ -94,6 +96,7 @@ from .models import (
     UnassignedInfo,
     UpdateStatus,
     UPSInfo,
+    USBDeviceList,
     UserScript,
     UserScriptExecuteResponse,
     VMGuestInfo,
@@ -583,6 +586,17 @@ class UnraidClient:
         """
         data = await self._request("GET", "/system")
         return SystemInfo.model_validate(data)
+
+    async def get_system_boot(self) -> SystemBootInfo:
+        """
+        Get current boot device details and Unraid 7.3+ internal boot eligibility.
+
+        Returns:
+            System boot and internal-boot eligibility information
+
+        """
+        data = await self._request("GET", "/system/boot")
+        return SystemBootInfo.model_validate(data)
 
     async def reboot_system(self) -> ActionResponse:
         """
@@ -1311,6 +1325,32 @@ class UnraidClient:
         """
         data = await self._request("GET", "/hardware/full")
         return HardwareFullInfo.model_validate(data)
+
+    async def list_pci_devices(self, vfio_only: bool = False) -> PCIDeviceList:
+        """
+        List host PCI devices from sysfs with IOMMU and VFIO status.
+
+        Args:
+            vfio_only: When True, return only VFIO-bound or VFIO-configured devices.
+
+        Returns:
+            Host PCI device list
+
+        """
+        params = {"vfio_only": "true"} if vfio_only else None
+        data = await self._request("GET", "/hardware/pci", params=params)
+        return PCIDeviceList.model_validate(data)
+
+    async def list_usb_devices(self) -> USBDeviceList:
+        """
+        List attached host USB devices from sysfs (without serial numbers).
+
+        Returns:
+            Host USB device list
+
+        """
+        data = await self._request("GET", "/hardware/usb")
+        return USBDeviceList.model_validate(data)
 
     async def list_gpus(self) -> list[GPUInfo]:
         """

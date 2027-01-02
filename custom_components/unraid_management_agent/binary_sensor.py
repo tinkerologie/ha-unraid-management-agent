@@ -248,6 +248,44 @@ def _has_flash_info(coordinator: UnraidDataUpdateCoordinator) -> bool:
     return data is not None and data.flash_info is not None
 
 
+def _has_system_boot(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true if system boot info is available."""
+    data = coordinator.data
+    return data is not None and data.system_boot is not None
+
+
+def _is_boot_flash_internal_setup(coordinator: UnraidDataUpdateCoordinator) -> bool:
+    """Return true when booted from USB flash while another disk has internal boot setup."""
+    data = coordinator.data
+    if not data or not data.system_boot:
+        return False
+    return bool(
+        getattr(data.system_boot, "booted_from_flash_with_internal_boot_setup", False)
+    )
+
+
+def _boot_flash_internal_setup_attributes(
+    coordinator: UnraidDataUpdateCoordinator,
+) -> dict[str, Any]:
+    """Return non-sensitive boot context attributes for flash internal-boot problem."""
+    data = coordinator.data
+    if not data or not data.system_boot:
+        return {}
+
+    boot = data.system_boot
+    attrs: dict[str, Any] = {}
+    for key in ("device_type", "device", "boot_pool", "boot_pool_type"):
+        value = getattr(boot, key, None)
+        if value:
+            attrs[key] = value
+    if getattr(boot, "boot_eligible", None) is not None:
+        attrs["boot_eligible"] = boot.boot_eligible
+    warnings = getattr(boot, "drive_warnings", None)
+    if isinstance(warnings, list) and warnings:
+        attrs["drive_warnings"] = list(warnings)
+    return attrs
+
+
 def _flash_attributes(coordinator: UnraidDataUpdateCoordinator) -> dict[str, Any]:
     """Return flash drive attributes."""
     data = coordinator.data
@@ -442,6 +480,18 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[UnraidBinarySensorEntityDescription, ...] = (
         is_on_fn=lambda c: not _is_flash_healthy(c),
         supported_fn=_has_flash_info,
         extra_state_attributes_fn=_flash_attributes,
+    ),
+    # Booted from USB flash while internal boot setup exists (#365)
+    UnraidBinarySensorEntityDescription(
+        key="boot_flash_internal_setup",
+        translation_key="boot_flash_internal_setup",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        icon="mdi:usb-flash-drive",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=_is_boot_flash_internal_setup,
+        supported_fn=_has_system_boot,
+        available_fn=_has_system_boot,
+        extra_state_attributes_fn=_boot_flash_internal_setup_attributes,
     ),
     # Mover running (#17)
     UnraidBinarySensorEntityDescription(
@@ -780,6 +830,13 @@ class UnraidBinarySensorEntity(UnraidBaseEntity, BinarySensorEntity):
             self._attr_device_info = build_group_device_info(
                 coordinator, entity_description.device_group
             )
+
+    @property
+    def available(self) -> bool:
+        """Return if entity is available."""
+        return super().available and self.entity_description.available_fn(
+            self.coordinator
+        )
 
     @property
     def is_on(self) -> bool:

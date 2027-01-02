@@ -32,6 +32,7 @@ from custom_components.unraid_management_agent.api.models import (
     RegistrationInfo,
     ShareInfo,
     StorageTopology,
+    SystemBootInfo,
     SystemInfo,
     SystemServiceList,
     UnassignedInfo,
@@ -51,6 +52,10 @@ class UnraidTelemetrySource(Protocol):
 
     async def get_system_info(self) -> SystemInfo:
         """Get system info."""
+        ...
+
+    async def get_system_boot(self) -> SystemBootInfo:
+        """Get system boot and internal-boot eligibility info."""
         ...
 
     async def get_array_status(self) -> ArrayStatus:

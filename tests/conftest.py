@@ -154,6 +154,7 @@ def mock_async_unraid_client() -> Generator[MagicMock]:
         client.get_parity_schedule = AsyncMock(return_value=None)
         client.get_parity_history = AsyncMock(return_value=None)
         client.get_flash_info = AsyncMock(return_value=None)
+        client.get_system_boot = AsyncMock(return_value=None)
         client.list_plugins = AsyncMock(return_value=None)
         client.get_update_status = AsyncMock(return_value=None)
         client.get_docker_settings = AsyncMock(return_value=None)
