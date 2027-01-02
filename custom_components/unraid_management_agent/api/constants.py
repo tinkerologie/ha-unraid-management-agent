@@ -58,6 +58,8 @@ class EventType(StrEnum):
     NOTIFICATIONS_RESPONSE = "notifications_response"
     FAN_CONTROL_UPDATE = "fan_control_update"
     SOURCE_STATUS_CHANGED = "source_status_changed"
+    PLUGIN_OPERATION_UPDATE = "plugin_operation_update"
+    PLUGIN_UPDATES_UPDATE = "plugin_updates_update"
 
 
 class ArrayState(StrEnum):

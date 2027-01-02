@@ -1,6 +1,8 @@
 # Delegate Unraid OS and plugin installation to Unraid
 
-Existing decision, recorded 2026-11-07.
+Existing decision, recorded 2026-11-07. **Partially superseded for non-protected plugin updates by
+[ADR 0007](0007-allow-guarded-plugin-updates.md)**; Unraid OS updates and protected plugins remain
+strictly display-only.
 
 Unraid OS and plugin update entities report installed and available versions but never offer installation;
 users apply those updates in Unraid's web interface. OS updates require a reboot, and the agent's plugin

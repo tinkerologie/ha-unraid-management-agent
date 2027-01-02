@@ -160,8 +160,9 @@ def test_all_actions_expose_the_same_server_selector():
     services = yaml.safe_load((root / "services.yaml").read_text())
     strings = json.loads((root / "strings.json").read_text())
     translated = json.loads((root / "translations" / "en.json").read_text())
-    assert len(services) == 28
+    assert len(services) == 29
     assert "containers_update" in services
+    assert "plugins_update_all" in services
     assert "backup_flash_drive" in services
     assert "create_notification" in services
     assert "archive_notifications" in services

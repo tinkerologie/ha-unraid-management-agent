@@ -351,7 +351,7 @@ _DERIVED_FIELDS = {
     "system_services",
     "alert_statuses",
 }
-_EVENT_ONLY_FIELDS = {"zfs_datasets", "zfs_snapshots"}
+_EVENT_ONLY_FIELDS = {"zfs_datasets", "zfs_snapshots", "plugin_operation"}
 _INTERMEDIATE_READS = {
     "notification_overview",
     "unassigned_info",
@@ -440,4 +440,5 @@ def assemble(plan: RefreshPlan, current: UnraidData | None) -> UnraidData:
         storage_topology=plan.storage_topology.value,
         network_cards=plan.network_cards.value,
         vm_guest=plan.vm_guest.value,
+        plugin_operation=current.plugin_operation if current else None,
     )

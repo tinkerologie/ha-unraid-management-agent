@@ -27,13 +27,20 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.unraid_management_agent.api import UnraidAPIError, UnraidClient
+from custom_components.unraid_management_agent.api import (
+    UnraidAPIError,
+    UnraidConflictError,
+    UnraidForbiddenError,
+)
 from custom_components.unraid_management_agent.api.models import (
+    AuthMeResponse,
     ContainerUpdateInfo,
     ContainerUpdatesResult,
     DockerSettings,
     PluginInfo,
     PluginList,
+    PluginOperation,
+    PluginOperationAccepted,
     UpdateStatus,
 )
 from custom_components.unraid_management_agent.cleanup import (
@@ -117,11 +124,13 @@ def _container_updates() -> ContainerUpdatesResult:
     )
 
 
-async def _setup(hass: HomeAssistant, **options: Any) -> MockConfigEntry:
+async def _setup(
+    hass: HomeAssistant, *, data: dict[str, Any] | None = None, **options: Any
+) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Unraid (unraid-test)",
-        data=MOCK_CONFIG,
+        data={**MOCK_CONFIG, **(data or {})},
         options={**MOCK_OPTIONS, **options},
         entry_id=ENTRY_ID,
     )
@@ -276,12 +285,12 @@ async def test_plugin_updates(
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")
-async def test_plugin_updates_are_display_only(
+async def test_plugin_updates_are_display_only_without_verified_admin(
     hass: HomeAssistant,
     mock_unraid_client_class: MagicMock,
     mock_async_unraid_client: MagicMock,
 ) -> None:
-    """A plugin update can't be installed from Home Assistant."""
+    """Without a verified admin bearer token, plugin updates stay display-only."""
     mock_async_unraid_client.list_plugins.return_value = _default_plugins()
     await _setup(hass)
     entity_id = "update.unraid_test_plugin_community_applications"
@@ -291,8 +300,341 @@ async def test_plugin_updates_are_display_only(
     assert state.attributes[ATTR_SUPPORTED_FEATURES] == 0
     with pytest.raises(HomeAssistantError):
         await _install(hass, entity_id)
-    assert not hasattr(UnraidClient, "update_plugin")
-    assert not hasattr(UnraidClient, "update_all_plugins")
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_features"),
+    [
+        # Verified admin bearer token + non-read-only + non-protected -> INSTALL | PROGRESS
+        (
+            (
+                "uma_admin",
+                AuthMeResponse(role="admin", legacy=False),
+                False,
+                "community.applications",
+            ),
+            INSTALL_PROGRESS,
+        ),
+        # Protected plugins are ALWAYS display-only even for verified admin
+        (
+            (
+                "uma_admin",
+                AuthMeResponse(role="admin", legacy=False),
+                False,
+                "unraid-management-agent",
+            ),
+            0,
+        ),
+        (
+            (
+                "uma_admin",
+                AuthMeResponse(role="admin", legacy=False),
+                False,
+                "dynamix",
+            ),
+            0,
+        ),
+        # Read-only mode -> display-only even for verified admin
+        (
+            (
+                "uma_admin",
+                AuthMeResponse(role="admin", legacy=False),
+                True,
+                "community.applications",
+            ),
+            0,
+        ),
+        # Non-admin RBAC roles -> display-only
+        (
+            (
+                "uma_operator",
+                AuthMeResponse(role="operator", domains=["docker"], legacy=False),
+                False,
+                "community.applications",
+            ),
+            0,
+        ),
+        (
+            (
+                "uma_ro",
+                AuthMeResponse(role="read_only", legacy=False),
+                False,
+                "community.applications",
+            ),
+            0,
+        ),
+        # Pre-RBAC older agent (/auth/me -> None) -> display-only
+        (
+            (
+                "legacy_token",
+                None,
+                False,
+                "community.applications",
+            ),
+            0,
+        ),
+        # Unauthenticated server (no bearer token) -> display-only
+        (
+            (
+                None,
+                AuthMeResponse(role="admin", legacy=True),
+                False,
+                "community.applications",
+            ),
+            0,
+        ),
+    ],
+    ids=[
+        "admin_non_protected",
+        "protected_agent",
+        "protected_dynamix",
+        "read_only_mode",
+        "operator_role",
+        "read_only_role",
+        "older_agent_no_auth_me",
+        "no_token",
+    ],
+)
+@pytest.mark.usefixtures("mock_unraid_websocket_client_class")
+async def test_plugin_update_installability_gate(
+    hass: HomeAssistant,
+    mock_unraid_client_class: MagicMock,
+    mock_async_unraid_client: MagicMock,
+    case: tuple[str | None, AuthMeResponse | None, bool, str],
+    expected_features: int,
+) -> None:
+    """3-part ADR 0007 gate controls UnraidPluginUpdate installability; OS stays display-only."""
+    from homeassistant.const import CONF_API_TOKEN
+
+    token, auth_me, read_only, plugin_name = case
+
+    mock_async_unraid_client.get_auth_me.return_value = auth_me
+    mock_async_unraid_client.get_update_status.return_value = UpdateStatus(
+        current_version="7.4.0", latest_version="7.4.1", os_update_available=True
+    )
+    mock_async_unraid_client.list_plugins.return_value = _plugins(
+        PluginInfo(
+            name=plugin_name,
+            version="2026.10.01",
+            update_available=True,
+            latest_version="2026.11.01",
+        )
+    )
+    extra_data = {CONF_API_TOKEN: token} if token is not None else {}
+    await _setup(hass, data=extra_data, **{CONF_READ_ONLY: read_only})
+
+    entity_id = _entity_id(hass, plugin_update_key(plugin_name))
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    assert state.attributes[ATTR_SUPPORTED_FEATURES] == expected_features
+
+    # Unraid OS is ALWAYS display-only regardless of admin token
+    os_state = hass.states.get("update.unraid_test_unraid_os")
+    assert os_state.attributes[ATTR_SUPPORTED_FEATURES] == 0
+
+
+@pytest.mark.usefixtures("mock_unraid_websocket_client_class")
+async def test_plugin_install_awaits_ws_terminal_success(
+    hass: HomeAssistant,
+    mock_unraid_client_class: MagicMock,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """async_install posts update, awaits WS terminal succeeded, and refreshes."""
+    import asyncio
+
+    from homeassistant.const import CONF_API_TOKEN
+
+    mock_async_unraid_client.get_auth_me.return_value = AuthMeResponse(
+        role="admin", legacy=False
+    )
+    mock_async_unraid_client.list_plugins.return_value = _default_plugins()
+    mock_async_unraid_client.update_plugin.return_value = PluginOperationAccepted(
+        success=True,
+        operation_id="plgop_ca_1",
+        message="Plugin update started",
+        operation=PluginOperation(
+            id="plgop_ca_1",
+            action="update",
+            target="community.applications",
+            status="running",
+        ),
+    )
+    entry = await _setup(hass, data={CONF_API_TOKEN: "uma_admin"})
+    coordinator = entry.runtime_data.coordinator
+    entity_id = "update.unraid_test_plugin_community_applications"
+
+    async def _complete_via_ws() -> None:
+        await asyncio.sleep(0.01)
+        coordinator._handle_raw_message(
+            {
+                "event": "plugin_operation_update",
+                "data": {
+                    "id": "plgop_ca_1",
+                    "action": "update",
+                    "target": "community.applications",
+                    "status": "succeeded",
+                    "output": ["updated"],
+                },
+            }
+        )
+
+    mock_async_unraid_client.list_plugins.return_value = _plugins(
+        PluginInfo(
+            name="community.applications",
+            version="2026.10.06",
+            update_available=False,
+            latest_version="2026.10.06",
+        )
+    )
+    ws_task = asyncio.create_task(_complete_via_ws())
+    await _install(hass, entity_id)
+    await ws_task
+    await hass.async_block_till_done()
+
+    mock_async_unraid_client.update_plugin.assert_awaited_once_with(
+        "community.applications"
+    )
+    state = hass.states.get(entity_id)
+    assert state.state == STATE_OFF
+    assert state.attributes[UpdateEntityStateAttribute.IN_PROGRESS] is False
+
+
+@pytest.mark.parametrize(
+    ("terminal_status", "expected_key"),
+    [
+        ("failed", "plugin_update_failed"),
+        ("cancelled", "plugin_update_cancelled"),
+    ],
+)
+@pytest.mark.usefixtures("mock_unraid_websocket_client_class")
+async def test_plugin_install_terminal_failure_and_cancel(
+    hass: HomeAssistant,
+    mock_unraid_client_class: MagicMock,
+    mock_async_unraid_client: MagicMock,
+    terminal_status: str,
+    expected_key: str,
+) -> None:
+    """Failed or cancelled plugin operations raise translated HomeAssistantError."""
+    from homeassistant.const import CONF_API_TOKEN
+
+    mock_async_unraid_client.get_auth_me.return_value = AuthMeResponse(
+        role="admin", legacy=False
+    )
+    mock_async_unraid_client.list_plugins.return_value = _default_plugins()
+    op_id = f"plgop_{terminal_status}"
+    mock_async_unraid_client.update_plugin.return_value = PluginOperationAccepted(
+        success=True,
+        operation_id=op_id,
+        operation=PluginOperation(
+            id=op_id, action="update", target="community.applications", status="running"
+        ),
+    )
+    entry = await _setup(hass, data={CONF_API_TOKEN: "uma_admin"})
+    coordinator = entry.runtime_data.coordinator
+    coordinator.record_plugin_operation(
+        PluginOperation(
+            id=op_id,
+            action="update",
+            target="community.applications",
+            status=terminal_status,
+            error="oops",
+        )
+    )
+
+    with pytest.raises(HomeAssistantError) as err:
+        await _install(hass, "update.unraid_test_plugin_community_applications")
+    assert err.value.translation_key == expected_key
+    assert err.value.translation_placeholders == {"name": "community.applications"}
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (
+            UnraidForbiddenError("forbidden", status_code=403),
+            ("insufficient_permissions", {"title": "Unraid (unraid-test)"}),
+        ),
+        (
+            UnraidConflictError(
+                "busy", error_code="operation_in_progress", status_code=409
+            ),
+            ("plugin_update_conflict", {"name": "community.applications"}),
+        ),
+        (
+            UnraidAPIError("boom", status_code=500),
+            ("plugin_update_failed", {"name": "community.applications"}),
+        ),
+    ],
+)
+@pytest.mark.usefixtures("mock_unraid_websocket_client_class")
+async def test_plugin_install_http_error_translations(
+    hass: HomeAssistant,
+    mock_unraid_client_class: MagicMock,
+    mock_async_unraid_client: MagicMock,
+    exc: Exception,
+    expected: tuple[str, dict[str, str]],
+) -> None:
+    """403/409/500 errors from update_plugin raise translated HomeAssistantError."""
+    from homeassistant.const import CONF_API_TOKEN
+
+    expected_key, expected_placeholders = expected
+
+    mock_async_unraid_client.get_auth_me.return_value = AuthMeResponse(
+        role="admin", legacy=False
+    )
+    mock_async_unraid_client.list_plugins.return_value = _default_plugins()
+    mock_async_unraid_client.update_plugin.side_effect = exc
+    await _setup(hass, data={CONF_API_TOKEN: "uma_admin"})
+
+    with pytest.raises(HomeAssistantError) as err:
+        await _install(hass, "update.unraid_test_plugin_community_applications")
+    assert err.value.translation_key == expected_key
+    assert err.value.translation_placeholders == expected_placeholders
+
+
+@pytest.mark.usefixtures("mock_unraid_websocket_client_class")
+async def test_plugin_install_direct_guards_and_timeout(
+    hass: HomeAssistant,
+    mock_unraid_client_class: MagicMock,
+    mock_async_unraid_client: MagicMock,
+) -> None:
+    """Direct async_install calls enforce protected/read-only/admin guards and handle timeout."""
+    from unittest.mock import AsyncMock
+
+    from homeassistant.const import CONF_API_TOKEN
+
+    mock_async_unraid_client.get_auth_me.return_value = AuthMeResponse(
+        role="admin", legacy=False
+    )
+    mock_async_unraid_client.list_plugins.return_value = _default_plugins()
+    entry = await _setup(hass, data={CONF_API_TOKEN: "uma_admin"})
+    coordinator = entry.runtime_data.coordinator
+
+    protected_entity: UnraidPluginUpdate = _entity(
+        hass, plugin_update_key("unraid-management-agent")
+    )
+    with pytest.raises(HomeAssistantError) as err:
+        await protected_entity.async_install(None, backup=False)
+    assert err.value.translation_key == "plugin_protected"
+
+    # Timeout waiting for terminal status raises plugin_update_timeout
+    ca_entity: UnraidPluginUpdate = _entity(
+        hass, plugin_update_key("community.applications")
+    )
+    mock_async_unraid_client.update_plugin.return_value = PluginOperationAccepted(
+        success=True,
+        operation_id="plgop_slow",
+        operation=PluginOperation(
+            id="plgop_slow",
+            action="update",
+            target="community.applications",
+            status="running",
+        ),
+    )
+    coordinator.async_wait_for_plugin_operation = AsyncMock(side_effect=TimeoutError)
+    with pytest.raises(HomeAssistantError) as err_timeout:
+        await ca_entity.async_install(None, backup=False)
+    assert err_timeout.value.translation_key == "plugin_update_timeout"
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")

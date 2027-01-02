@@ -706,6 +706,40 @@ REST = {
             "devices.1.max_power": "200mA",
         },
     ),
+    "plugin-operations-empty": (
+        "list_plugin_operations",
+        (),
+        {
+            "operations": [],
+            "total_count": 0,
+            "timestamp": "2000-01-01T00:00:00Z",
+        },
+    ),
+    "plugin-updates": (
+        "check_plugin_updates",
+        (),
+        {
+            "count": 1,
+            "updates_available": 1,
+            "total_count": 1,
+            "plugins.0.name": "sample.plugin",
+            "plugins.0.version": "2026.11.01",
+            "plugins.0.enabled": True,
+            "plugins.0.update_available": True,
+            "plugins.0.latest_version": "2026.11.02",
+            "plugins.0.update_status": "update_available",
+        },
+    ),
+    "plugin-updates-pending": (
+        "check_plugin_updates",
+        (),
+        {
+            "plugins": None,
+            "total_count": 0,
+            "updates_available": 0,
+            "update_count": 0,
+        },
+    ),
     "auth-tokens-list": (
         "list_auth_tokens",
         (),
@@ -960,6 +994,7 @@ ERRORS = {
         UnraidForbiddenError,
         403,
         "Forbidden: insufficient token permissions",
+        "UNKNOWN_ERROR",
     ),
     "auth-tokens-revoke-last-admin": (
         "revoke_auth_token",
@@ -1002,6 +1037,7 @@ ERRORS = {
         UnraidAPIError,
         500,
         "Failed to get network services status",
+        "UNKNOWN_ERROR",
     ),
     "notification-missing": (
         "get_notification",
@@ -1009,6 +1045,15 @@ ERRORS = {
         UnraidNotFoundError,
         404,
         "Notification not found",
+        "UNKNOWN_ERROR",
+    ),
+    "plugin-operation-missing": (
+        "get_plugin_operation",
+        ("missing",),
+        UnraidNotFoundError,
+        404,
+        "plugin operation not found",
+        "operation_not_found",
     ),
     "zfs-pool-missing": (
         "get_zfs_pool",
@@ -1016,6 +1061,7 @@ ERRORS = {
         UnraidNotFoundError,
         404,
         "ZFS pool not found: missing",
+        "UNKNOWN_ERROR",
     ),
 }
 
@@ -1099,11 +1145,13 @@ async def test_rest_contract(case):
 @pytest.mark.parametrize("case", ERRORS)
 async def test_error_contract(case):
     """Preserve the error response status and message."""
-    method, args, error, status, message = ERRORS[case]
+    entry = ERRORS[case]
+    method, args, error, status, message = entry[:5]
+    expected_code = entry[5] if len(entry) > 5 else "UNKNOWN_ERROR"
     with pytest.raises(error, match=message) as result:
         await request(case, method, *args)
     assert result.value.status_code == status
-    assert result.value.error_code == "UNKNOWN_ERROR"
+    assert result.value.error_code == expected_code
 
 
 async def test_drift_is_detected():

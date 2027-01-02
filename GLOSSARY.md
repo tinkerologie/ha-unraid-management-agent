@@ -143,3 +143,7 @@ Measurements taken inside a configured virtual machine, distinct from the host's
 **Update availability**:
 The presence of a newer version of a monitored component; availability does not imply that this integration can install it.
 _Avoid_: An installable update when the component is display-only.
+
+**Protected plugin**:
+A core Unraid plugin (`unRAIDServer`, `unRAIDServer-`, `dynamix`) or the Management Agent itself (`unraid-management-agent`), matched case-insensitively with or without a `.plg` suffix, whose updates and removal are kept out of the integration and delegated to Unraid's native Plugin Manager.
+_Avoid_: Third-party user plugin, Unraid OS update.

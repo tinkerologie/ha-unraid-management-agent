@@ -819,6 +819,7 @@
     "parity_check_stop": "mdi:stop-circle",
     "parity_check_pause": "mdi:pause-circle",
     "parity_check_resume": "mdi:play-circle",
+    "plugins_update_all": "mdi:puzzle-plus",
     "backup_flash_drive": "mdi:usb-flash-drive",
     "create_notification": "mdi:bell-plus",
     "archive_notifications": "mdi:archive-arrow-down",

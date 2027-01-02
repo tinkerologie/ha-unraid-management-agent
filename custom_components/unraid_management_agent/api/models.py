@@ -3475,29 +3475,56 @@ class PluginInfo(BaseModel):
 
     name: str | None = Field(None, description="Plugin name")
     version: str | None = Field(None, description="Installed version")
+    author: str | None = Field(None, description="Plugin author")
+    enabled: bool | None = Field(None, description="Whether plugin is enabled")
+    url: str | None = Field(None, description="Plugin URL")
+    support_url: str | None = Field(None, description="Support forum URL")
+    icon: str | None = Field(None, description="Plugin icon")
     update_available: bool | None = Field(
         None, description="Update available for this plugin"
     )
     latest_version: str | None = Field(
         None, description="Latest available version (set when an update exists)"
     )
+    update_status: str | None = Field(
+        None, description="Native Plugin Manager update state"
+    )
+    validation_message: str | None = Field(
+        None, description="Reason the candidate failed validation"
+    )
 
     model_config = ConfigDict(frozen=True, extra="allow")
 
 
 class PluginList(BaseModel):
-    """Plugin list from /plugins endpoint."""
+    """Plugin list from /plugins and /plugins/check-updates endpoints."""
 
     plugins: list[PluginInfo] | None = Field(
         None, description="List of installed plugins"
     )
-    total_plugins: int | None = Field(None, description="Total number of plugins")
+    total_plugins: int | None = Field(
+        None,
+        description="Total number of plugins",
+        validation_alias=AliasChoices("total_plugins", "total_count"),
+    )
     plugins_with_updates: int | None = Field(
-        None, description="Plugins with available updates"
+        None,
+        description="Plugins with available updates",
+        validation_alias=AliasChoices("plugins_with_updates", "updates_available"),
     )
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
+
+    @property
+    def total_count(self) -> int | None:
+        """Return total number of plugins (wire alias for total_plugins)."""
+        return self.total_plugins
+
+    @property
+    def updates_available(self) -> int | None:
+        """Return plugins with available updates (wire alias for plugins_with_updates)."""
+        return self.plugins_with_updates
 
 
 # Issue #34: Network services status
@@ -3885,24 +3912,58 @@ class PluginUpdateInfo(BaseModel):
 
     name: str | None = Field(None, description="Plugin name")
     version: str | None = Field(None, description="Current version")
+    author: str | None = Field(None, description="Plugin author")
+    enabled: bool | None = Field(None, description="Whether plugin is enabled")
     update_available: bool | None = Field(
         None, description="Whether an update is available"
     )
-    new_version: str | None = Field(None, description="New version available")
+    new_version: str | None = Field(
+        None,
+        description="New version available",
+        validation_alias=AliasChoices("new_version", "latest_version"),
+    )
+    update_status: str | None = Field(
+        None, description="Native Plugin Manager update state"
+    )
+    validation_message: str | None = Field(
+        None, description="Reason the candidate failed validation"
+    )
 
     model_config = ConfigDict(frozen=True, extra="allow")
+
+    @property
+    def latest_version(self) -> str | None:
+        """Return latest available version (wire alias for new_version)."""
+        return self.new_version
 
 
 class PluginUpdatesResult(BaseModel):
     """Result of checking for plugin updates."""
 
-    count: int | None = Field(None, description="Number of plugins with updates")
+    count: int | None = Field(
+        None,
+        description="Number of plugins with updates",
+        validation_alias=AliasChoices("count", "updates_available"),
+    )
+    total_count: int | None = Field(None, description="Total number of plugins")
     plugins_with_updates: list[PluginUpdateInfo] | None = Field(
-        None, description="Plugins with available updates"
+        None,
+        description="Plugins with available updates",
+        validation_alias=AliasChoices("plugins_with_updates", "plugins"),
     )
     timestamp: str | None = Field(None, description="Data collection timestamp")
 
     model_config = ConfigDict(frozen=True, extra="allow")
+
+    @property
+    def plugins(self) -> list[PluginUpdateInfo] | None:
+        """Return plugins list (wire alias for plugins_with_updates)."""
+        return self.plugins_with_updates
+
+    @property
+    def updates_available(self) -> int | None:
+        """Return count of available updates (wire alias for count)."""
+        return self.count
 
     @property
     def update_count(self) -> int:
@@ -3925,6 +3986,114 @@ class PluginUpdatesResult(BaseModel):
         if self.plugins_with_updates is not None:
             return len(self.plugins_with_updates)
         return 0
+
+
+class PluginOperationItem(BaseModel):
+    """Per-plugin outcome within a batch plugin update operation."""
+
+    name: str | None = Field(None, description="Plugin name")
+    filename: str | None = Field(None, description="Plugin .plg filename")
+    status: str | None = Field(
+        None,
+        description="Item outcome status (succeeded, failed, skipped, or cancelled)",
+    )
+    previous_version: str | None = Field(None, description="Version prior to update")
+    target_version: str | None = Field(None, description="Target version for update")
+    reason: str | None = Field(None, description="Skip or informational reason")
+    error: str | None = Field(None, description="Error detail on failure")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class PluginOperation(BaseModel):
+    """Asynchronous Unraid .plg plugin lifecycle operation."""
+
+    id: str = Field(..., description="Unique plugin operation identifier")
+    action: str | None = Field(
+        None,
+        description="Lifecycle action (install, update, update_all, or remove)",
+    )
+    target: str | None = Field(None, description="Target plugin name")
+    filename: str | None = Field(None, description="Target plugin .plg filename")
+    url: str | None = Field(None, description="Install manifest URL")
+    forced: bool | None = Field(None, description="Whether force/forced was requested")
+    status: str | None = Field(
+        None,
+        description="Operation status (running, succeeded, failed, or cancelled)",
+    )
+    output: list[str] = Field(
+        default_factory=list, description="Bounded output lines from plugin CLI"
+    )
+    output_truncated: bool | None = Field(
+        None, description="Whether output lines were truncated"
+    )
+    error: str | None = Field(None, description="Terminal error message, if any")
+    results: list[PluginOperationItem] | None = Field(
+        None, description="Per-plugin results for batch update_all operations"
+    )
+    started_at: str | None = Field(None, description="Operation start timestamp")
+    updated_at: str | None = Field(None, description="Last update timestamp")
+    completed_at: str | None = Field(None, description="Terminal completion timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_output(cls, data: Any) -> Any:
+        """Normalize explicit null output arrays to an empty list."""
+        if isinstance(data, dict) and data.get("output") is None:
+            return {**data, "output": []}
+        return data
+
+
+class PluginOperationList(BaseModel):
+    """List of tracked in-memory plugin lifecycle operations."""
+
+    operations: list[PluginOperation] = Field(
+        default_factory=list, description="Tracked plugin operations (newest first)"
+    )
+    total_count: int = Field(0, description="Total tracked operations")
+    timestamp: str | None = Field(None, description="Response timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_operations(cls, data: Any) -> Any:
+        """Normalize explicit null operations lists to an empty list."""
+        if isinstance(data, dict) and data.get("operations") is None:
+            return {**data, "operations": []}
+        return data
+
+
+class PluginOperationAccepted(BaseModel):
+    """Response for async plugin lifecycle mutations (202 Accepted or 200 no-op)."""
+
+    success: bool = Field(True, description="Whether the request succeeded")
+    operation_id: str | None = Field(
+        None, description="Tracked asynchronous operation ID (present on 202 Accepted)"
+    )
+    message: str | None = Field(None, description="Status message")
+    operation: PluginOperation | None = Field(
+        None, description="Initial operation state (present on 202 Accepted)"
+    )
+    updated: int | None = Field(
+        None, description="Updated plugin count (present on 200 up-to-date update-all)"
+    )
+    skipped: int | None = Field(
+        None, description="Skipped plugin count (present on 200 up-to-date update-all)"
+    )
+    results: list[PluginOperationItem] | None = Field(
+        None, description="Per-plugin results (present on 200 up-to-date update-all)"
+    )
+    timestamp: str | None = Field(None, description="Response timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @property
+    def started(self) -> bool:
+        """Return True when an asynchronous operation was started (202 Accepted)."""
+        return bool(self.operation_id or (self.operation and self.operation.id))
 
 
 # Issue #44: MQTT support

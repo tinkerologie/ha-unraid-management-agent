@@ -382,4 +382,77 @@ test.describe("Unraid Lovelace Dashboard Cards Browser Tests", () => {
     ]);
   });
 
+  test("renders live plugin update progress and installability in maintenance card", async ({ page }) => {
+    await page.evaluate(() => {
+      const mockHass = (window as any).mockHass;
+      const card = document.createElement("unraid-management-agent-maintenance-card") as any;
+      card.id = "maintenance-card-test";
+      card.setConfig({ type: "custom:unraid-management-agent-maintenance-card" });
+      card.hass = {
+        ...mockHass,
+        states: {
+          ...mockHass.states,
+          "sensor.cube_plugins_with_updates": {
+            entity_id: "sensor.cube_plugins_with_updates",
+            state: "2",
+            attributes: {},
+          },
+          "update.cube_plugin_community_applications": {
+            entity_id: "update.cube_plugin_community_applications",
+            state: "on",
+            attributes: {
+              title: "community.applications",
+              installed_version: "2026.10.01",
+              latest_version: "2026.11.01",
+              supported_features: 5,
+              in_progress: true,
+            },
+          },
+          "update.cube_plugin_unraid_management_agent": {
+            entity_id: "update.cube_plugin_unraid_management_agent",
+            state: "on",
+            attributes: {
+              title: "unraid-management-agent",
+              installed_version: "2026.10.01",
+              latest_version: "2026.12.01",
+              supported_features: 0,
+              protected: true,
+              in_progress: false,
+            },
+          },
+        },
+        entities: {
+          ...mockHass.entities,
+          "sensor.cube_plugins_with_updates": {
+            entity_id: "sensor.cube_plugins_with_updates",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "plugins_with_updates",
+          },
+          "update.cube_plugin_community_applications": {
+            entity_id: "update.cube_plugin_community_applications",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "plugin",
+          },
+          "update.cube_plugin_unraid_management_agent": {
+            entity_id: "update.cube_plugin_unraid_management_agent",
+            device_id: "dev_1",
+            platform: "unraid_management_agent",
+            translation_key: "plugin",
+          },
+        },
+      };
+      document.body.appendChild(card);
+    });
+
+    const maintenanceCard = page.locator("#maintenance-card-test");
+    await expect(maintenanceCard.getByText("Updating Plugins")).toBeVisible();
+    await expect(maintenanceCard.getByText("Updating community.applications in progress")).toBeVisible();
+    await expect(maintenanceCard.getByText("community.applications", { exact: true })).toBeVisible();
+    await expect(maintenanceCard.getByText("UPDATING").first()).toBeVisible();
+    await expect(maintenanceCard.getByText("unraid-management-agent", { exact: true })).toBeVisible();
+    await expect(maintenanceCard.getByText("PROTECTED")).toBeVisible();
+  });
+
 });

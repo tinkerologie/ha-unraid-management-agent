@@ -97,6 +97,9 @@ from .models import (
     ParitySchedule,
     PCIDeviceList,
     PluginList,
+    PluginOperation,
+    PluginOperationAccepted,
+    PluginOperationList,
     PluginUpdatesResult,
     ProcessList,
     RegistrationInfo,
@@ -371,8 +374,10 @@ class UnraidClient:
                                         or error_data.get("error")
                                         or "Unknown error"
                                     )
-                                    error_code = error_data.get(
-                                        "error_code", "UNKNOWN_ERROR"
+                                    error_code = (
+                                        error_data.get("error_code")
+                                        or error_data.get("code")
+                                        or "UNKNOWN_ERROR"
                                     )
                                 else:
                                     error_message = (
@@ -2901,6 +2906,85 @@ class UnraidClient:
         """
         data = await self._request("GET", "/plugins/check-updates")
         return PluginUpdatesResult.model_validate(data)
+
+    async def update_plugin(
+        self, name: str, force: bool = False
+    ) -> PluginOperationAccepted:
+        """
+        Start an asynchronous update for an installed non-protected plugin.
+
+        Args:
+            name: Plugin manifest name, .plg filename, or stem.
+            force: Override validation_failed status when supported.
+
+        Returns:
+            Accepted async plugin operation metadata (HTTP 202).
+
+        """
+        payload = {"force": True} if force else None
+        data = await self._request(
+            "POST",
+            f"/plugins/{quote(name, safe='')}/update",
+            json=payload,
+        )
+        return PluginOperationAccepted.model_validate(data)
+
+    async def update_all_plugins(self) -> PluginOperationAccepted:
+        """
+        Start a sequential asynchronous update of all eligible plugins.
+
+        Returns 202 Accepted (``started == True``) when a batch operation begins,
+        or 200 OK (``started == False``) when zero plugins are eligible.
+        """
+        data = await self._request("POST", "/plugins/update-all")
+        return PluginOperationAccepted.model_validate(data)
+
+    async def install_plugin(
+        self, url: str, forced: bool = False
+    ) -> PluginOperationAccepted:
+        """
+        Start an asynchronous installation of an Unraid .plg plugin from URL.
+
+        Client-only method; intentionally not exposed as a Home Assistant service.
+        """
+        data = await self._request(
+            "POST",
+            "/plugins/install",
+            json={"url": url, "forced": forced},
+        )
+        return PluginOperationAccepted.model_validate(data)
+
+    async def remove_plugin(self, name: str) -> PluginOperationAccepted:
+        """
+        Start an asynchronous removal of an installed non-protected plugin.
+
+        Client-only method; intentionally not exposed as a Home Assistant service.
+        """
+        data = await self._request("DELETE", f"/plugins/{quote(name, safe='')}")
+        return PluginOperationAccepted.model_validate(data)
+
+    async def list_plugin_operations(self) -> PluginOperationList:
+        """List active and recently completed plugin lifecycle operations."""
+        data = await self._request("GET", "/plugins/operations")
+        return PluginOperationList.model_validate(data)
+
+    async def get_plugin_operation(self, operation_id: str) -> PluginOperation:
+        """Get status, bounded output, and results for one plugin operation."""
+        data = await self._request(
+            "GET", f"/plugins/operations/{quote(operation_id, safe='')}"
+        )
+        return PluginOperation.model_validate(data)
+
+    async def cancel_plugin_operation(self, operation_id: str) -> PluginOperation:
+        """
+        Cancel a running plugin lifecycle operation.
+
+        Client-only method; intentionally not exposed as a Home Assistant service.
+        """
+        data = await self._request(
+            "POST", f"/plugins/operations/{quote(operation_id, safe='')}/cancel"
+        )
+        return PluginOperation.model_validate(data)
 
     # MQTT endpoints (Issue #44)
 

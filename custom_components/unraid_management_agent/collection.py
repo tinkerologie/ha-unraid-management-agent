@@ -45,9 +45,15 @@ TOPIC_SOURCES: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
 }
 
 # Topics without a collector: collector_state_change (which the agent sends
-# under the generic "update" name) and source_status_changed. They create no
-# demand, so they are always included.
-_EVENT_TOPICS: Final = ("update", "collector_state_change", "source_status_changed")
+# under the generic "update" name), source_status_changed, and plugin lifecycle
+# events. They create no demand, so they are always included.
+_EVENT_TOPICS: Final = (
+    "update",
+    "collector_state_change",
+    "source_status_changed",
+    "plugin_operation_update",
+    "plugin_updates_update",
+)
 
 
 def collection_mode(status: CollectorStatus | None) -> str | None:
