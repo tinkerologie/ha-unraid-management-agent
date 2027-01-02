@@ -22,14 +22,14 @@ from homeassistant.helpers.update_coordinator import (
 from homeassistant.util import dt as dt_util
 
 from .api import UnraidClient
-from .api.events import WebSocketEvent, parse_event
+from .api.events import PluginOperationUpdateEvent, WebSocketEvent, parse_event
 from .api.exceptions import (
     UnraidAuthenticationError,
     UnraidConnectionError,
     UnraidNotFoundError,
     redact_uma_tokens,
 )
-from .api.models import AuthMeResponse
+from .api.models import AuthMeResponse, PluginOperation
 from .api.websocket import UnraidWebSocketClient
 from .collection import collection_mode as agent_collection_mode
 from .collection import subscription_topics
@@ -68,6 +68,14 @@ _FAILED_UPDATE_WARN_THRESHOLD = 3
 # Minimum time between coordinator refreshes triggered by WebSocket reconnects,
 # so rapid connect/disconnect cycles don't hammer the API.
 _RECONNECT_REFRESH_DEBOUNCE = timedelta(seconds=10)
+
+# Terminal states for asynchronous .plg plugin lifecycle operations.
+PLUGIN_OPERATION_TERMINAL_STATUSES: frozenset[str] = frozenset(
+    {"succeeded", "failed", "cancelled"}
+)
+_MAX_CACHED_PLUGIN_OPERATIONS = 50
+DEFAULT_PLUGIN_OPERATION_TIMEOUT = 300.0
+DEFAULT_PLUGIN_OPERATION_POLL_INTERVAL = 2.0
 
 
 def has_no_array_disks(data: UnraidData | None) -> bool:
@@ -152,6 +160,8 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
         self._websocket_update_fields: set[str] | None = None
         self._auth_me: AuthMeResponse | None = None
         self._ws_auth_revoked = False
+        self._plugin_operations: dict[str, PluginOperation] = {}
+        self._plugin_op_waiters: dict[str, list[asyncio.Future[PluginOperation]]] = {}
 
         super().__init__(
             hass,
@@ -186,6 +196,109 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
     def is_token_read_only(self) -> bool:
         """Return True when the configured API token has the read_only RBAC role."""
         return self._auth_me is not None and self._auth_me.role == "read_only"
+
+    @property
+    def has_verified_admin_token(self) -> bool:
+        """Return True when a bearer API token is configured and /auth/me confirms admin."""
+        token = self.config_entry.data.get(CONF_API_TOKEN)
+        return (
+            isinstance(token, str)
+            and bool(token.strip())
+            and self._auth_me is not None
+            and self._auth_me.role == "admin"
+        )
+
+    def record_plugin_operation(self, operation: PluginOperation) -> None:
+        """Cache a plugin operation snapshot and wake terminal-state waiters."""
+        existing = self._plugin_operations.get(operation.id)
+        if (
+            existing is not None
+            and existing.status in PLUGIN_OPERATION_TERMINAL_STATUSES
+            and operation.status not in PLUGIN_OPERATION_TERMINAL_STATUSES
+        ):
+            # Never regress a terminal status back to running if an earlier
+            # HTTP 202 response arrives after a fast WebSocket completion event.
+            return
+        if len(self._plugin_operations) >= _MAX_CACHED_PLUGIN_OPERATIONS:
+            oldest_key = next(iter(self._plugin_operations))
+            self._plugin_operations.pop(oldest_key, None)
+        self._plugin_operations[operation.id] = operation
+        if self.data is not None:
+            self.data.plugin_operation = operation
+        if operation.status in PLUGIN_OPERATION_TERMINAL_STATUSES:
+            waiters = self._plugin_op_waiters.pop(operation.id, [])
+            for waiter in waiters:
+                if not waiter.done():
+                    waiter.set_result(operation)
+
+    async def async_wait_for_plugin_operation(
+        self,
+        operation_id: str,
+        *,
+        timeout: float = DEFAULT_PLUGIN_OPERATION_TIMEOUT,
+        poll_interval: float = DEFAULT_PLUGIN_OPERATION_POLL_INTERVAL,
+    ) -> PluginOperation:
+        """
+        Await terminal status for a plugin lifecycle operation.
+
+        Listens for ``plugin_operation_update`` WebSocket events for instant
+        completion and falls back to polling ``GET /api/v1/plugins/operations/{id}``
+        until a terminal state (``succeeded``, ``failed``, or ``cancelled``) is
+        observed or ``timeout`` expires.
+        """
+        cached = self._plugin_operations.get(operation_id)
+        if cached is not None and cached.status in PLUGIN_OPERATION_TERMINAL_STATUSES:
+            return cached
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        waiter: asyncio.Future[PluginOperation] = loop.create_future()
+        self._plugin_op_waiters.setdefault(operation_id, []).append(waiter)
+
+        try:
+            while True:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"Timed out waiting for plugin operation {operation_id}"
+                    )
+                step = min(poll_interval, remaining)
+                try:
+                    return await asyncio.wait_for(asyncio.shield(waiter), timeout=step)
+                except TimeoutError:
+                    pass
+
+                if deadline - loop.time() <= 0:
+                    raise TimeoutError(
+                        f"Timed out waiting for plugin operation {operation_id}"
+                    )
+
+                try:
+                    polled = await self.client.get_plugin_operation(operation_id)
+                except UnraidNotFoundError:
+                    raise
+                except Exception as err:
+                    _LOGGER.debug(
+                        "Transient error polling plugin operation %s: %s",
+                        operation_id,
+                        err,
+                    )
+                    continue
+
+                self.record_plugin_operation(polled)
+                if self.data is not None:
+                    self.async_update_listeners({"plugin_operation"})
+                if polled.status in PLUGIN_OPERATION_TERMINAL_STATUSES:
+                    return polled
+        finally:
+            waiters = self._plugin_op_waiters.get(operation_id)
+            if waiters is not None:
+                try:
+                    waiters.remove(waiter)
+                except ValueError:
+                    pass
+                if not waiters:
+                    self._plugin_op_waiters.pop(operation_id, None)
 
     async def _async_refresh_auth_me(self) -> None:
         """Inspect effective token permissions via /api/v1/auth/me when a token is set."""
@@ -544,6 +657,8 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
 
     def _handle_websocket_event(self, event: WebSocketEvent) -> None:
         """Apply the parsed event without resetting the polling timer."""
+        if isinstance(event, PluginOperationUpdateEvent):
+            self.record_plugin_operation(event.data)
         outcome, written = call_recording_writes(
             self.data, lambda: self._telemetry.apply_event(self.data, event)
         )

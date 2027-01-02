@@ -1020,6 +1020,30 @@
     "container_update_failed": {
       "message": "Failed to update container {name}"
     },
+    "plugin_protected": {
+      "message": "{name} is a protected plugin and must be updated through Unraid's native Plugin Manager."
+    },
+    "plugin_update_failed": {
+      "message": "Failed to update plugin {name}"
+    },
+    "plugin_update_cancelled": {
+      "message": "Plugin update for {name} was cancelled"
+    },
+    "plugin_update_conflict": {
+      "message": "Cannot update plugin {name} because another plugin operation is already in progress or the update is blocked"
+    },
+    "plugin_update_timeout": {
+      "message": "Timed out waiting for plugin update {name} to complete"
+    },
+    "plugins_update_all_failed": {
+      "message": "Failed to start batch plugin update"
+    },
+    "plugins_update_all_conflict": {
+      "message": "Cannot start batch plugin update because another plugin operation is already in progress"
+    },
+    "plugins_update_all_auth_required": {
+      "message": "Updating plugins requires a verified admin bearer API token configured on the Management Agent"
+    },
     "config_entry_not_found": {
       "message": "Configured Unraid server {config_entry_id} was not found."
     }
@@ -1306,6 +1330,16 @@
     "parity_check_resume": {
       "name": "Resume Parity Check",
       "description": "Resume a paused parity check",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        }
+      }
+    },
+    "plugins_update_all": {
+      "name": "Update All Plugins",
+      "description": "Start an asynchronous batch update for all eligible Unraid plugins (protected plugins are skipped automatically)",
       "fields": {
         "config_entry_id": {
           "name": "Unraid server",

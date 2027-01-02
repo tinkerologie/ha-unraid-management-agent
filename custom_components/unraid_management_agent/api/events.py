@@ -40,6 +40,8 @@ from .models import (
     Notification,
     NotificationsResponse,
     NUTInfo,
+    PluginList,
+    PluginOperation,
     ShareInfo,
     SystemInfo,
     UPSInfo,
@@ -214,6 +216,20 @@ class SourceStatusChangedEvent(WebSocketEvent):
     data: dict[str, Any]
 
 
+class PluginOperationUpdateEvent(WebSocketEvent):
+    """Asynchronous plugin lifecycle operation update event."""
+
+    event_type: EventType = EventType.PLUGIN_OPERATION_UPDATE
+    data: PluginOperation
+
+
+class PluginUpdatesUpdateEvent(WebSocketEvent):
+    """Plugin update check and post-lifecycle refresh event."""
+
+    event_type: EventType = EventType.PLUGIN_UPDATES_UPDATE
+    data: PluginList
+
+
 class UnknownEvent(WebSocketEvent):
     """Unknown event type - data structure not recognized."""
 
@@ -337,6 +353,14 @@ def identify_event_type(data: Any) -> EventType | None:
         # Fan control status: has 'fans' and 'config' keys
         if "fans" in data and "config" in data:
             return EventType.FAN_CONTROL_UPDATE
+
+        # Plugin lifecycle operation: has 'id', 'action', 'status', and 'output'
+        if "id" in data and "action" in data and "status" in data and "output" in data:
+            return EventType.PLUGIN_OPERATION_UPDATE
+
+        # Plugin updates list: has 'plugins' and update count fields
+        if "plugins" in data and ("updates_available" in data or "total_count" in data):
+            return EventType.PLUGIN_UPDATES_UPDATE
 
         return None
 
@@ -561,6 +585,14 @@ def parse_event(data: Any) -> WebSocketEvent:
             return SourceStatusChangedEvent(
                 data=payload if isinstance(payload, dict) else {}
             )
+
+        case EventType.PLUGIN_OPERATION_UPDATE:
+            return PluginOperationUpdateEvent(
+                data=PluginOperation.model_validate(payload)
+            )
+
+        case EventType.PLUGIN_UPDATES_UPDATE:
+            return PluginUpdatesUpdateEvent(data=PluginList.model_validate(payload))
 
         case _ as unreachable:
             assert_never(unreachable)

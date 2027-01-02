@@ -15,7 +15,13 @@ from homeassistant.const import (
     CONF_PORT,
     Platform,
 )
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
@@ -33,6 +39,7 @@ from homeassistant.util import slugify
 from .api import (
     UnraidAuthenticationError,
     UnraidClient,
+    UnraidConflictError,
     UnraidConnectionError,
     UnraidForbiddenError,
     UnraidWebSocketClient,
@@ -998,6 +1005,57 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             placeholders={"container_id": container_id},
         )
 
+    async def _handle_plugins_update_all(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        try:
+            result = await coordinator.client.update_all_plugins()
+        except UnraidForbiddenError as err:
+            _LOGGER.warning(
+                "Service plugins_update_all denied due to insufficient token permissions: %s",
+                err,
+            )
+            raise insufficient_permissions_error(
+                coordinator.config_entry.title
+            ) from err
+        except UnraidConflictError as err:
+            _LOGGER.warning("Service plugins_update_all conflict: %s", err)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="plugins_update_all_conflict",
+            ) from err
+        except UnraidAuthenticationError as err:
+            _LOGGER.warning(
+                "Service plugins_update_all requires verified bearer token: %s", err
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="plugins_update_all_auth_required",
+            ) from err
+        except Exception as err:
+            _LOGGER.error("Service plugins_update_all failed: %s", err)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="plugins_update_all_failed",
+            ) from err
+
+        if result.started:
+            if result.operation is not None:
+                coordinator.record_plugin_operation(result.operation)
+                coordinator.async_update_listeners({"plugin_operation"})
+            operation_id = result.operation_id or (
+                result.operation.id if result.operation else None
+            )
+            return {
+                "status": "started",
+                "operation_id": operation_id,
+                "message": result.message or "Batch plugin update started",
+            }
+        return {
+            "status": "up_to_date",
+            "operation_id": None,
+            "message": result.message or "No eligible plugin updates available",
+        }
+
     hass.services.async_register(
         DOMAIN,
         "container_remove",
@@ -1010,6 +1068,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         _handle_container_set_autostart,
         schema=SERVICE_CONTAINER_AUTOSTART_SCHEMA,
     )
+    hass.services.async_register(
+        DOMAIN,
+        "plugins_update_all",
+        _handle_plugins_update_all,
+        schema=SERVICE_SERVER_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
-    total = len(container_services) + len(vm_services) + len(no_arg_services) + 2
+    total = len(container_services) + len(vm_services) + len(no_arg_services) + 3
     _LOGGER.info("Registered %d services for Unraid Management Agent", total)

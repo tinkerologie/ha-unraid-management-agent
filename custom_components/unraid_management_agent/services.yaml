@@ -260,3 +260,10 @@ parity_check_resume:
   description: Resume a paused parity check
   fields:
     config_entry_id: *configured_server
+
+# Plugin Management Services
+plugins_update_all:
+  name: Update All Plugins
+  description: Start an asynchronous batch update for all eligible Unraid plugins (protected plugins are skipped automatically)
+  fields:
+    config_entry_id: *configured_server

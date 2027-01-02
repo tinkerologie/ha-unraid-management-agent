@@ -2160,6 +2160,96 @@ describe("Unraid Custom Cards", () => {
     document.body.removeChild(card);
   });
 
+  it("renders live plugin update progress and installability on UnraidMaintenanceCard", async () => {
+    const card = new UnraidMaintenanceCard();
+    card.setConfig({ type: "custom:unraid-management-agent-maintenance-card" });
+    const hass = createMockHass();
+    const now = "2026-01-01T00:00:00Z";
+    hass.states["sensor.cube_plugins_with_updates"] = {
+      entity_id: "sensor.cube_plugins_with_updates",
+      state: "2",
+      attributes: {},
+      last_changed: now,
+      last_updated: now,
+    };
+    const caPlugin = {
+      entity_id: "update.cube_plugin_community_applications",
+      state: "on",
+      attributes: {
+        title: "community.applications",
+        installed_version: "2026.10.01",
+        latest_version: "2026.11.01",
+        supported_features: 5,
+        in_progress: false,
+      },
+      last_changed: now,
+      last_updated: now,
+    };
+    hass.states[caPlugin.entity_id] = caPlugin;
+    hass.states["update.cube_plugin_unraid_management_agent"] = {
+      entity_id: "update.cube_plugin_unraid_management_agent",
+      state: "on",
+      attributes: {
+        title: "unraid-management-agent",
+        installed_version: "2026.10.01",
+        latest_version: "2026.12.01",
+        supported_features: 0,
+        protected: true,
+        in_progress: false,
+      },
+      last_changed: now,
+      last_updated: now,
+    };
+    const wrapped = withMockRegistry(hass);
+    wrapped.entities = {
+      ...wrapped.entities,
+      "update.cube_plugin_community_applications": {
+        entity_id: "update.cube_plugin_community_applications",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "plugin",
+      },
+      "update.cube_plugin_unraid_management_agent": {
+        entity_id: "update.cube_plugin_unraid_management_agent",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "plugin",
+      },
+    };
+    card.hass = wrapped;
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const htmlPending = card.shadowRoot?.innerHTML ?? "";
+    expect(htmlPending).toContain("1 installable");
+    expect(htmlPending).toContain("community.applications");
+    expect(htmlPending).toContain("INSTALLABLE");
+    expect(htmlPending).toContain("unraid-management-agent");
+    expect(htmlPending).toContain("PROTECTED");
+
+    // Live in-progress state
+    card.hass = {
+      ...wrapped,
+      states: {
+        ...wrapped.states,
+        [caPlugin.entity_id]: {
+          ...caPlugin,
+          attributes: {
+            ...caPlugin.attributes,
+            in_progress: true,
+          },
+        },
+      },
+    };
+    await card.updateComplete;
+
+    const htmlUpdating = card.shadowRoot?.innerHTML ?? "";
+    expect(htmlUpdating).toContain("Updating Plugins");
+    expect(htmlUpdating).toContain("UPDATING");
+    expect(htmlUpdating).toContain("Updating community.applications in progress");
+    document.body.removeChild(card);
+  });
+
   it("renders UnraidRemoteSharesCard with remote share usage and mount status", async () => {
     const card = new UnraidRemoteSharesCard();
     card.setConfig({ type: "custom:unraid-management-agent-remote-shares-card" });

@@ -10,6 +10,8 @@ from custom_components.unraid_management_agent.api.events import (
     NotificationsResponseEvent,
     NotificationUpdateEvent,
     NUTStatusUpdateEvent,
+    PluginOperationUpdateEvent,
+    PluginUpdatesUpdateEvent,
     ShareListUpdateEvent,
     SourceStatusChangedEvent,
     UnknownEvent,
@@ -49,6 +51,39 @@ EVENTS = {
     "legacy-notification-event": (NotificationUpdateEvent, {"0.subject": "Example"}),
     "nut-event": (NUTStatusUpdateEvent, NUT),
     "legacy-nut-event": (NUTStatusUpdateEvent, NUT),
+    "plugin-operation-event": (
+        PluginOperationUpdateEvent,
+        {
+            "id": "plgop_0123456789abcdef",
+            "action": "update_all",
+            "status": "succeeded",
+            "output": ["plugin: updating: sample.plugin.plg"],
+            "results.0.name": "sample.plugin",
+            "results.0.filename": "sample.plugin.plg",
+            "results.0.status": "succeeded",
+            "results.0.previous_version": "2026.11.01",
+            "results.0.target_version": "2026.11.02",
+            "results.1.name": "unraid-management-agent",
+            "results.1.status": "skipped",
+            "results.1.reason": "protected plugin; update via Unraid's native Plugin Manager",
+            "completed_at": "2026-01-01T00:00:05Z",
+        },
+    ),
+    "plugin-updates-event": (
+        PluginUpdatesUpdateEvent,
+        {
+            "total_plugins": 1,
+            "total_count": 1,
+            "plugins_with_updates": 1,
+            "updates_available": 1,
+            "plugins.0.name": "sample.plugin",
+            "plugins.0.version": "2026.11.01",
+            "plugins.0.enabled": True,
+            "plugins.0.update_available": True,
+            "plugins.0.latest_version": "2026.11.02",
+            "plugins.0.update_status": "update_available",
+        },
+    ),
     "ups-event": (UPSStatusUpdateEvent, UPS),
     "shares-null-event": (ShareListUpdateEvent, []),
     "source-health-event": (
@@ -166,3 +201,12 @@ def test_producer_events_keep_snapshot_fields_separate():
     assert snapshot.collectors.collectors[1].name == "other"
     assert apply("source-health-event") is EventOutcome.REFRESH_REQUESTED
     assert snapshot.diagnostics_self_test is None
+    assert apply("plugin-operation-event") is EventOutcome.APPLIED
+    assert snapshot.plugin_operation is not None
+    assert snapshot.plugin_operation.id == "plgop_0123456789abcdef"
+    assert snapshot.plugin_operation.status == "succeeded"
+    assert apply("plugin-updates-event") is EventOutcome.APPLIED
+    assert snapshot.plugins is not None
+    assert snapshot.plugins.updates_available == 1
+    assert snapshot.plugins.plugins is not None
+    assert snapshot.plugins.plugins[0].name == "sample.plugin"

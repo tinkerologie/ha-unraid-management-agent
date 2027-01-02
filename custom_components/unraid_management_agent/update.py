@@ -4,8 +4,12 @@ Update platform for Unraid Management Agent.
 Exposes available updates as Home Assistant update entities:
 
 - Unraid OS: display only. The OS is never installed from Home Assistant.
-- Plugins: one per installed plugin, display only. The agent never installs or
-  updates plugins; updates are applied from Unraid's Plugins page.
+- Plugins: one per installed plugin. Guarded installability per ADR 0007:
+  non-protected plugins offer ``INSTALL | PROGRESS`` only when integration
+  read-only mode is off and a bearer API token is confirmed ``role == "admin"``
+  via ``/api/v1/auth/me``. Protected plugins (``unRAIDServer``,
+  ``unRAIDServer-``, ``dynamix``, ``unraid-management-agent``), older agents,
+  unauthenticated servers, and non-admin tokens remain display only.
 - Docker containers: one per container when the "container update checks"
   option is on, installable through the agent. Versions are shown as short
   image digests, because the registry only provides a digest for the latest
@@ -21,7 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.components.update import UpdateEntity, UpdateEntityFeature
 from homeassistant.core import HomeAssistant, callback
@@ -30,9 +34,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import UnraidConfigEntry, UnraidDataUpdateCoordinator
-from .api.exceptions import UnraidForbiddenError
+from .api.exceptions import UnraidConflictError, UnraidForbiddenError
 from .cleanup import async_prune_seen_names
 from .const import DOMAIN
+from .coordinator import PLUGIN_OPERATION_TERMINAL_STATUSES
 from .entity import (
     UnraidBaseEntity,
     UnraidContainerEntity,
@@ -50,6 +55,38 @@ PARALLEL_UPDATES = 0
 # The Unraid OS itself is shipped as these plugins. It is covered by the
 # display-only OS entity and must never be installable as a plugin.
 _OS_PLUGIN_NAMES: frozenset[str] = frozenset({"unRAIDServer", "unRAIDServer-"})
+
+# Protected plugins kept display-only per ADR 0007 (matched case-insensitively,
+# with or without a trailing .plg suffix).
+PROTECTED_PLUGIN_NAMES: Final[frozenset[str]] = frozenset(
+    {
+        "unraidserver",
+        "unraidserver-",
+        "dynamix",
+        "unraid-management-agent",
+    }
+)
+
+
+def is_protected_plugin(name: str | None) -> bool:
+    """Return True when name refers to a protected Unraid or Management Agent plugin."""
+    if not name:
+        return False
+    normalized = name.strip()
+    if normalized.lower().endswith(".plg"):
+        normalized = normalized[:-4]
+    return normalized.lower() in PROTECTED_PLUGIN_NAMES
+
+
+def _plugin_stem(name: str | None) -> str:
+    """Normalize a plugin name or .plg filename for matching against operations."""
+    if not name:
+        return ""
+    normalized = name.strip()
+    if normalized.lower().endswith(".plg"):
+        normalized = normalized[:-4]
+    return normalized.lower()
+
 
 # Length of the digest shown as a container "version" (like `docker images`)
 _SHORT_DIGEST_LENGTH = 12
@@ -269,10 +306,11 @@ class UnraidOSUpdate(UnraidBaseEntity, UpdateEntity):
 
 class UnraidPluginUpdate(UnraidBaseEntity, UpdateEntity):
     """
-    Update entity for an Unraid plugin (display only).
+    Update entity for an Unraid plugin (guarded installability per ADR 0007).
 
-    The agent reports plugin updates but never applies them, so this entity
-    never supports install.
+    Offers ``INSTALL | PROGRESS`` only when integration read-only mode is off,
+    the plugin is not a protected plugin, and a configured bearer API token is
+    confirmed ``role == "admin"`` via ``/api/v1/auth/me``.
     """
 
     _attr_translation_key = "plugin"
@@ -296,6 +334,77 @@ class UnraidPluginUpdate(UnraidBaseEntity, UpdateEntity):
                 return plugin
         return None
 
+    def _active_operation(self) -> Any | None:
+        """Return the latest plugin_operation when it applies to this plugin."""
+        data = self.coordinator.data
+        op = getattr(data, "plugin_operation", None) if data else None
+        if op is None:
+            return None
+        stem = _plugin_stem(self._plugin_name)
+        if op.action == "update" and (
+            _plugin_stem(op.target) == stem or _plugin_stem(op.filename) == stem
+        ):
+            return op
+        if op.action == "update_all":
+            if op.results:
+                for item in op.results:
+                    if (
+                        _plugin_stem(item.name) == stem
+                        or _plugin_stem(item.filename) == stem
+                    ):
+                        return op
+            if op.status == "running" and not is_protected_plugin(self._plugin_name):
+                plugin = self._find_plugin()
+                if plugin is not None and plugin.update_available:
+                    return op
+        return None
+
+    @property
+    def supported_features(self) -> UpdateEntityFeature:
+        """Advertise INSTALL | PROGRESS only when the 3-part ADR 0007 gate passes."""
+        if (
+            not is_read_only(self.coordinator.config_entry)
+            and not is_protected_plugin(self._plugin_name)
+            and self.coordinator.has_verified_admin_token
+        ):
+            return UpdateEntityFeature.INSTALL | UpdateEntityFeature.PROGRESS
+        return UpdateEntityFeature(0)
+
+    @property
+    def in_progress(self) -> bool:
+        """Return True while this plugin is updating via install or batch operation."""
+        if self._attr_in_progress:
+            return True
+        op = self._active_operation()
+        if op is not None and op.status == "running":
+            if op.action == "update":
+                return True
+            if op.action == "update_all":
+                stem = _plugin_stem(self._plugin_name)
+                completed = any(
+                    _plugin_stem(item.name) == stem
+                    or _plugin_stem(item.filename) == stem
+                    for item in (op.results or [])
+                )
+                return not completed
+        return False
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return non-sensitive plugin update and operation metadata."""
+        attrs: dict[str, Any] = {}
+        if is_protected_plugin(self._plugin_name):
+            attrs["protected"] = True
+        plugin = self._find_plugin()
+        if plugin is not None and getattr(plugin, "update_status", None):
+            attrs["update_status"] = plugin.update_status
+        op = self._active_operation()
+        if op is not None:
+            attrs["operation_id"] = op.id
+            if op.status:
+                attrs["operation_status"] = op.status
+        return attrs or None
+
     @property
     def available(self) -> bool:
         """Return True while the plugin is installed."""
@@ -318,6 +427,101 @@ class UnraidPluginUpdate(UnraidBaseEntity, UpdateEntity):
         if plugin.update_available is False:
             return plugin.version or None
         return None
+
+    async def async_install(
+        self, version: str | None, backup: bool, **kwargs: Any
+    ) -> None:
+        """Install the latest plugin update and await terminal operation status."""
+        if is_read_only(self.coordinator.config_entry):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="read_only_mode",
+                translation_placeholders={"title": self.coordinator.config_entry.title},
+            )
+        if is_protected_plugin(self._plugin_name):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="plugin_protected",
+                translation_placeholders={"name": self._plugin_name},
+            )
+        if not self.coordinator.has_verified_admin_token:
+            raise insufficient_permissions_error(self.coordinator.config_entry.title)
+
+        self._attr_in_progress = True
+        if self.hass is not None:
+            self.async_write_ha_state()
+        try:
+            try:
+                accepted = await self.coordinator.client.update_plugin(
+                    self._plugin_name
+                )
+            except UnraidForbiddenError as err:
+                raise insufficient_permissions_error(
+                    self.coordinator.config_entry.title
+                ) from err
+            except UnraidConflictError as err:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="plugin_update_conflict",
+                    translation_placeholders={"name": self._plugin_name},
+                ) from err
+            except Exception as err:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="plugin_update_failed",
+                    translation_placeholders={"name": self._plugin_name},
+                ) from err
+
+            op = accepted.operation
+            if op is not None:
+                self.coordinator.record_plugin_operation(op)
+
+            operation_id = accepted.operation_id or (op.id if op else None)
+            if not operation_id:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="plugin_update_failed",
+                    translation_placeholders={"name": self._plugin_name},
+                )
+
+            if op is None or op.status not in PLUGIN_OPERATION_TERMINAL_STATUSES:
+                try:
+                    op = await self.coordinator.async_wait_for_plugin_operation(
+                        operation_id
+                    )
+                except TimeoutError as err:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="plugin_update_timeout",
+                        translation_placeholders={"name": self._plugin_name},
+                    ) from err
+                except Exception as err:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="plugin_update_failed",
+                        translation_placeholders={"name": self._plugin_name},
+                    ) from err
+
+            if op.status == "cancelled":
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="plugin_update_cancelled",
+                    translation_placeholders={"name": self._plugin_name},
+                )
+            if op.status != "succeeded":
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="plugin_update_failed",
+                    translation_placeholders={"name": self._plugin_name},
+                )
+
+            _LOGGER.info("Updated plugin: %s", self._plugin_name)
+        finally:
+            self._attr_in_progress = False
+            if self.hass is not None:
+                self.async_write_ha_state()
+
+        await self.coordinator.async_request_refresh()
 
 
 class UnraidContainerUpdate(UnraidContainerEntity, _UnraidUpdateBase):
