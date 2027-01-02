@@ -738,6 +738,9 @@ export abstract class BaseUnraidCard extends LitElement {
           (translationKey === "docker_container_restart" &&
             (ent.translation_key === "container_restart" ||
               ent.translation_key === "container_device_restart")) ||
+          (translationKey === "docker_container_tailscale_attention" &&
+            (ent.translation_key === "container_tailscale_attention" ||
+              ent.translation_key === "container_device_tailscale_attention")) ||
           (translationKey === "virtual_machine" &&
             (ent.translation_key === "vm" || ent.translation_key === "vm_power")) ||
           (translationKey === "virtual_machine_status" &&
@@ -803,6 +806,17 @@ export abstract class BaseUnraidCard extends LitElement {
           (s.entity_id.includes("_container_") ||
             s.entity_id.includes("_docker_")) &&
           (s.entity_id.includes("_restart") || s.entity_id.includes("_reboot"))
+        );
+      }
+      if (
+        translationKey === "docker_container_tailscale_attention" ||
+        translationKey === "container_tailscale_attention"
+      ) {
+        return (
+          s.entity_id.startsWith("binary_sensor.") &&
+          (s.entity_id.includes("_container_") ||
+            s.entity_id.includes("_docker_")) &&
+          s.entity_id.endsWith("_tailscale_attention")
         );
       }
       if (

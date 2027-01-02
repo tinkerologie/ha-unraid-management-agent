@@ -857,6 +857,91 @@ describe("Unraid Custom Cards", () => {
     document.body.removeChild(card);
   });
 
+  it("renders Docker 7.x Tailscale, orphan, health, and autostart badges when present", async () => {
+    const card = new UnraidDockerCard();
+    card.setConfig({ type: "custom:unraid-management-agent-docker-card", view_mode: "list" });
+    const hass = createMockHass();
+    hass.states["switch.cube_docker_container_plex"] = {
+      entity_id: "switch.cube_docker_container_plex",
+      state: "on",
+      attributes: {
+        friendly_name: "plex",
+        tailscale_enabled: true,
+        tailscale_online: true,
+        tailscale_needs_auth: false,
+        tailscale_key_expired: false,
+        is_orphaned: true,
+        health: { status: "unhealthy", failing_streak: 3 },
+        auto_start_order: 1,
+        auto_start_wait: 15,
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    hass.states["binary_sensor.cube_container_plex_tailscale_attention"] = {
+      entity_id: "binary_sensor.cube_container_plex_tailscale_attention",
+      state: "on",
+      attributes: {
+        friendly_name: "Container plex Tailscale Attention",
+        needs_auth: true,
+        online: false,
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    const withReg = withMockRegistry(hass);
+    withReg.entities!["binary_sensor.cube_container_plex_tailscale_attention"] = {
+      entity_id: "binary_sensor.cube_container_plex_tailscale_attention",
+      platform: "unraid_management_agent",
+      device_id: "dev_1",
+      translation_key: "container_tailscale_attention",
+    };
+    card.hass = withReg;
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const listText = card.shadowRoot?.textContent ?? "";
+    expect(listText).toContain("Unhealthy");
+    expect(listText).toContain("TS Auth");
+    expect(listText).toContain("Orphaned");
+    expect(listText).toContain("#1 · 15s");
+    expect(listText).toContain("1 Tailscale");
+
+    // Switch to grid view and verify compact badges render too
+    card._viewMode = "grid";
+    await card.updateComplete;
+    const gridText = card.shadowRoot?.textContent ?? "";
+    expect(gridText).toContain("TS Auth");
+    expect(gridText).toContain("Orphan");
+    expect(gridText).toContain("#1 · 15s");
+
+    // Healthy Tailscale container with no attention renders online Tailscale badge
+    withReg.states["binary_sensor.cube_container_plex_tailscale_attention"] = {
+      ...withReg.states["binary_sensor.cube_container_plex_tailscale_attention"]!,
+      state: "off",
+      attributes: { online: true, needs_auth: false, key_expired: false },
+    };
+    withReg.states["switch.cube_docker_container_plex"] = {
+      ...withReg.states["switch.cube_docker_container_plex"]!,
+      attributes: {
+        friendly_name: "plex",
+        tailscale_enabled: true,
+        tailscale_online: true,
+        health: { status: "healthy", failing_streak: 0 },
+      },
+    };
+    card.hass = { ...withReg };
+    card._viewMode = "list";
+    await card.updateComplete;
+    const healthyText = card.shadowRoot?.textContent ?? "";
+    expect(healthyText).toContain("Healthy");
+    expect(healthyText).toContain("Tailscale");
+    expect(healthyText).not.toContain("TS Auth");
+    expect(healthyText).not.toContain("Orphaned");
+
+    document.body.removeChild(card);
+  });
+
   it("correctly formats UPS runtime for duration strings and numeric values", () => {
     expect(formatRuntime("1 hour 41 minutes")).toBe("1 hour 41 minutes");
     expect(formatRuntime("1 hour 41 minutes min")).toBe("1 hour 41 minutes");

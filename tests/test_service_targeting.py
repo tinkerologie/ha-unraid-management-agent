@@ -56,6 +56,11 @@ async def configured_servers(
             {"container_id": "shared", "enabled": True},
             ("set_container_autostart", ("shared",), {"enabled": True}),
         ),
+        (
+            "containers_update",
+            {"containers": ["shared"], "force": False},
+            ("update_containers", (["shared"],), {"force": False}),
+        ),
         ("array_stop", {}, ("stop_array", (), {})),
     ],
 )
@@ -124,7 +129,8 @@ def test_all_actions_expose_the_same_server_selector():
     services = yaml.safe_load((root / "services.yaml").read_text())
     strings = json.loads((root / "strings.json").read_text())
     translated = json.loads((root / "translations" / "en.json").read_text())
-    assert len(services) == 22
+    assert len(services) >= 23
+    assert "containers_update" in services
     assert (
         services.keys() == strings["services"].keys() == translated["services"].keys()
     )

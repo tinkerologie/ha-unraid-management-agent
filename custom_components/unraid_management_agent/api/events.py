@@ -33,6 +33,7 @@ from .models import (
     CollectorDetails,
     ContainerInfo,
     DiskInfo,
+    DockerNetworkList,
     FanControlStatus,
     GPUInfo,
     HardwareFullInfo,
@@ -93,6 +94,13 @@ class ContainerListUpdateEvent(WebSocketEvent):
 
     event_type: EventType = EventType.CONTAINER_LIST_UPDATE
     data: list[ContainerInfo]
+
+
+class DockerNetworksUpdateEvent(WebSocketEvent):
+    """Docker networks list update event."""
+
+    event_type: EventType = EventType.DOCKER_NETWORKS_UPDATE
+    data: DockerNetworkList
 
 
 class VMListUpdateEvent(WebSocketEvent):
@@ -338,6 +346,10 @@ def identify_event_type(data: Any) -> EventType | None:
         if "fans" in data and "config" in data:
             return EventType.FAN_CONTROL_UPDATE
 
+        # Docker networks list: has 'networks' list and 'count'
+        if "networks" in data and "count" in data:
+            return EventType.DOCKER_NETWORKS_UPDATE
+
         return None
 
     return None
@@ -497,6 +509,11 @@ def parse_event(data: Any) -> WebSocketEvent:
         case EventType.CONTAINER_LIST_UPDATE:
             containers = [ContainerInfo.model_validate(c) for c in payload]
             return ContainerListUpdateEvent(data=containers)
+
+        case EventType.DOCKER_NETWORKS_UPDATE:
+            return DockerNetworksUpdateEvent(
+                data=DockerNetworkList.model_validate(payload)
+            )
 
         case EventType.VM_LIST_UPDATE:
             vms = [VMInfo.model_validate(v) for v in payload]

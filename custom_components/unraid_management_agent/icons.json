@@ -636,6 +636,18 @@
         "state": {
           "off": "mdi:folder-check"
         }
+      },
+      "container_tailscale_attention": {
+        "default": "mdi:vpn",
+        "state": {
+          "on": "mdi:alert-circle"
+        }
+      },
+      "container_device_tailscale_attention": {
+        "default": "mdi:vpn",
+        "state": {
+          "on": "mdi:alert-circle"
+        }
       }
     },
     "switch": {
@@ -788,6 +800,7 @@
     "container_resume": "mdi:play",
     "container_remove": "mdi:delete",
     "container_set_autostart": "mdi:rocket-launch",
+    "containers_update": "mdi:update",
     "vm_start": "mdi:play",
     "vm_stop": "mdi:stop",
     "vm_restart": "mdi:restart",

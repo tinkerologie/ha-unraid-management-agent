@@ -111,6 +111,41 @@ container_set_autostart:
       example: true
       selector:
         boolean:
+    wait_seconds:
+      name: Wait Seconds
+      description: Optional post-start wait delay in seconds (0 to 3600). Omit to preserve any existing wait delay; pass 0 to clear it.
+      required: false
+      example: 15
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+
+containers_update:
+  name: Update Containers
+  description: Selectively update a list of Docker containers
+  fields:
+    config_entry_id: *configured_server
+    containers:
+      name: Containers
+      description: Ordered list of 1 to 100 container IDs or names to update
+      required: true
+      example:
+        - "plex"
+        - "sonarr"
+      selector:
+        text:
+          multiple: true
+    force:
+      name: Force Recreate
+      description: Recreate each requested container even if its image did not change
+      required: false
+      default: false
+      example: false
+      selector:
+        boolean:
 
 # Virtual Machine Services
 vm_start:

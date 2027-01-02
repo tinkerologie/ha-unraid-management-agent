@@ -127,6 +127,37 @@ test.describe("Unraid Lovelace Dashboard Cards Browser Tests", () => {
     await expect(card.locator(".item-list")).toBeVisible();
   });
 
+  test("container Docker 7.x badges render cleanly without horizontal overflow", async ({ page }) => {
+    const card = page.locator("#docker-card");
+    await page.evaluate(() => {
+      const hass = (window as any).mockHass;
+      hass.states["switch.cube_docker_container_plex"] = {
+        ...hass.states["switch.cube_docker_container_plex"],
+        attributes: {
+          ...hass.states["switch.cube_docker_container_plex"].attributes,
+          tailscale_enabled: true,
+          tailscale_online: false,
+          tailscale_needs_auth: true,
+          is_orphaned: true,
+          health: { status: "unhealthy", failing_streak: 2 },
+          auto_start_order: 1,
+          auto_start_wait: 15,
+        },
+      };
+      const el = document.querySelector("#docker-card") as any;
+      el.hass = { ...hass };
+    });
+    await expect(card).toContainText("TS Auth");
+    await expect(card).toContainText("Orphan");
+    await expect(card).toContainText("Unhealthy");
+    await expect(card).toContainText("#1 · 15s");
+    await card.getByRole("button", { name: "Switch to list view" }).click();
+    await expect(card).toContainText("Orphaned");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflow = await card.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(overflow).toBe(false);
+  });
+
   test("stop confirmation cancels safely and dispatches one explicit action", async ({ page }) => {
     const card = page.locator("#docker-card");
     await page.evaluate(() => {

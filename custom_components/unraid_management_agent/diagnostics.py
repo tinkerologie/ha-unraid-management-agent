@@ -46,6 +46,10 @@ TO_REDACT = {
     "icon_url",
     "icon_token",
     "entity_picture",
+    # Tailscale-in-Docker and container WebUI addresses can expose tailnet/private hosts
+    "tailscale_ips",
+    "dns_name",
+    "web_ui_url",
 }
 
 # Keys redacted from persistent repair issue placeholders and data in
