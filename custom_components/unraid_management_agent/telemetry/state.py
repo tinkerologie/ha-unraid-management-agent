@@ -10,6 +10,7 @@ from custom_components.unraid_management_agent.api.models import (
     AlertRule,
     AlertStatus,
     ArrayStatus,
+    AssignableDiskList,
     CollectorDetails,
     CollectorStatus,
     ContainerInfo,
@@ -130,6 +131,9 @@ class UnraidData:
     # Current boot device and Unraid 7.3+ internal boot eligibility from
     # /system/boot; None when the agent lacks the endpoint (404) or fetch failed
     system_boot: SystemBootInfo | None = None
+    # Native assignable physical drives from devs.ini (/disks/assignable);
+    # None when the agent lacks the endpoint (404) or devs.ini is unavailable (503)
+    assignable_disks: AssignableDiskList | None = None
 
 
 def drop_replaced_vm_guests(

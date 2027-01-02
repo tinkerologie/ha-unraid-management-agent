@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urljoin
 
@@ -33,7 +34,11 @@ from .models import (
     AlertRule,
     AlertsStatusResponse,
     AlertStatus,
+    ArraySlotAssignmentResponse,
+    ArraySlotAssignRequest,
+    ArraySlotUnassignRequest,
     ArrayStatus,
+    AssignableDiskList,
     AuthMeResponse,
     BaseboardInfo,
     BIOSInfo,
@@ -54,6 +59,7 @@ from .models import (
     DockerPortConflict,
     DockerSettings,
     FanControlStatus,
+    FlashBackupResponse,
     FlashDriveInfo,
     GPUInfo,
     HardwareFullInfo,
@@ -121,6 +127,7 @@ if TYPE_CHECKING:
     import aiohttp
 
 _LOGGER = logging.getLogger(__name__)
+_ARRAY_SLOT_PATTERN: Final = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # Rate-limit retry configuration
 _MAX_RETRIES: int = 3
@@ -129,6 +136,8 @@ _DEFAULT_CONCURRENCY: int = 10  # max simultaneous API requests
 # Container updates download images before returning;
 # the agent allows a container update up to 10 minutes.
 _UPDATE_TIMEOUT: float = 1200.0  # seconds
+# Flash drive backups archive /boot and compute SHA-256 on USB storage.
+_FLASH_BACKUP_TIMEOUT: float = 300.0  # seconds
 _ICON_CHUNK_BYTES: Final = 64 * 1024
 
 
@@ -693,6 +702,36 @@ class UnraidClient:
         data = await self._request("GET", "/system/flash")
         return FlashDriveInfo.model_validate(data)
 
+    async def backup_flash_drive(
+        self,
+        destination_dir: str,
+        compression_level: int | None = None,
+    ) -> FlashBackupResponse:
+        """
+        Create a ZIP backup archive of the Unraid USB flash drive (/boot).
+
+        Saves the archive atomically inside a validated directory under /mnt/
+        on the Unraid server and returns archive metadata including SHA-256.
+
+        Args:
+            destination_dir: Existing server directory under /mnt/.
+            compression_level: Optional ZIP compression level (0-9).
+
+        Returns:
+            Saved flash backup archive metadata.
+
+        """
+        payload: dict[str, Any] = {"destination_dir": destination_dir}
+        if compression_level is not None:
+            payload["compression_level"] = compression_level
+        data = await self._request(
+            "POST",
+            "/system/flash/backup",
+            json=payload,
+            timeout_seconds=max(float(self.timeout), _FLASH_BACKUP_TIMEOUT),
+        )
+        return FlashBackupResponse.model_validate(data)
+
     # Array endpoints
 
     async def get_array_status(self) -> ArrayStatus:
@@ -815,6 +854,98 @@ class UnraidClient:
         data = await self._request("GET", "/array/parity-check/schedule")
         return ParitySchedule.model_validate(data)
 
+    async def assign_array_slot(
+        self,
+        slot: str,
+        disk_id: str,
+        *,
+        force: bool = False,
+        allow_parity: bool = False,
+    ) -> ArraySlotAssignmentResponse:
+        """
+        Assign a physical drive from live devs.ini to a stopped-array slot.
+
+        Client-only helper (not exposed as a Home Assistant entity or service).
+        Requires a verified bearer API token on the Management Agent.
+
+        Args:
+            slot: Canonical Unraid array slot name (e.g., ``disk1``, ``parity``).
+            disk_id: Assignable disk ID from ``GET /api/v1/disks/assignable``.
+            force: Allow replacing an already-occupied array slot.
+            allow_parity: Explicit opt-in required for parity/parity2 slots.
+
+        Returns:
+            Verified slot assignment response.
+
+        Raises:
+            ValueError: If ``slot`` or ``disk_id`` is invalid.
+            UnraidForbiddenError: If bearer authentication is missing or read-only.
+            UnraidConflictError: If array is started, slot occupied without force,
+                or parity slot modified without allow_parity.
+
+        """
+        if not isinstance(slot, str) or not _ARRAY_SLOT_PATTERN.fullmatch(slot):
+            msg = f"Invalid array slot name: {slot!r}"
+            raise ValueError(msg)
+        if not isinstance(disk_id, str) or not disk_id.strip():
+            msg = "Array slot assignment requires a non-empty disk_id"
+            raise ValueError(msg)
+
+        payload = ArraySlotAssignRequest(
+            disk_id=disk_id,
+            force=force,
+            allow_parity=allow_parity,
+        ).model_dump(exclude_defaults=True)
+        data = await self._request(
+            "PUT",
+            f"/array/slots/{quote(slot, safe='')}",
+            json=payload,
+        )
+        return ArraySlotAssignmentResponse.model_validate(data)
+
+    async def unassign_array_slot(
+        self,
+        slot: str,
+        *,
+        allow_parity: bool = False,
+    ) -> ArraySlotAssignmentResponse:
+        """
+        Clear a canonical stopped-array slot via emhttpd.
+
+        Client-only helper (not exposed as a Home Assistant entity or service).
+        Requires a verified bearer API token on the Management Agent.
+
+        Args:
+            slot: Canonical Unraid array slot name (e.g., ``disk2``, ``parity2``).
+            allow_parity: Explicit opt-in required for parity/parity2 slots.
+
+        Returns:
+            Verified cleared slot response.
+
+        Raises:
+            ValueError: If ``slot`` is invalid.
+            UnraidForbiddenError: If bearer authentication is missing or read-only.
+            UnraidConflictError: If array is started or parity slot cleared without
+                allow_parity.
+
+        """
+        if not isinstance(slot, str) or not _ARRAY_SLOT_PATTERN.fullmatch(slot):
+            msg = f"Invalid array slot name: {slot!r}"
+            raise ValueError(msg)
+
+        payload = (
+            ArraySlotUnassignRequest(allow_parity=allow_parity).model_dump(
+                exclude_defaults=True
+            )
+            or None
+        )
+        data = await self._request(
+            "DELETE",
+            f"/array/slots/{quote(slot, safe='')}",
+            json=payload,
+        )
+        return ArraySlotAssignmentResponse.model_validate(data)
+
     # Disk endpoints
 
     async def list_disks(self) -> list[DiskInfo]:
@@ -827,6 +958,24 @@ class UnraidClient:
         """
         data = await self._request("GET", "/disks")
         return [DiskInfo.model_validate(d) for d in data]
+
+    async def list_assignable_disks(self) -> AssignableDiskList:
+        """
+        List unassigned physical drives reported by Unraid's native devs.ini.
+
+        Works without the Unassigned Devices plugin and enriches entries with
+        zero-spin-up kernel metadata from lsblk.
+
+        Returns:
+            Assignable disk list envelope
+
+        Raises:
+            UnraidNotFoundError: On older agents lacking /disks/assignable (404)
+            UnraidAPIError: When devs.ini cannot be read (503) or on server errors
+
+        """
+        data = await self._request("GET", "/disks/assignable")
+        return AssignableDiskList.model_validate(data)
 
     async def get_disk(self, disk_id: str) -> DiskInfo:
         """
