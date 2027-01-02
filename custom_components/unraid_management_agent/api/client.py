@@ -53,6 +53,7 @@ from .models import (
     ContainerUpdatesResult,
     CPUCacheInfo,
     CPUHardwareInfo,
+    CreateTokenResponse,
     DiagnosticsSelfTestResponse,
     DiskInfo,
     DiskSettings,
@@ -94,17 +95,23 @@ from .models import (
     RegistrationInfo,
     RemoteSharesResponse,
     ResourceIcon,
+    RevokeTokenResponse,
     ServiceStatus,
     ShareConfig,
     ShareInfo,
+    SSHSettings,
     StorageTopology,
     SystemBootInfo,
     SystemInfo,
     SystemServiceList,
     SystemSettings,
+    SystemTimeSettings,
+    TimezoneList,
+    TokenListResponse,
     UnassignedDevicesResponse,
     UnassignedInfo,
     UpdateStatus,
+    UPSConfig,
     UPSInfo,
     USBDeviceList,
     UserScript,
@@ -135,6 +142,17 @@ _UPDATE_TIMEOUT: float = 1200.0  # seconds
 # Flash drive backups archive /boot and compute SHA-256 on USB storage.
 _FLASH_BACKUP_TIMEOUT: float = 300.0  # seconds
 _ICON_CHUNK_BYTES: Final = 64 * 1024
+_TOKEN_ID_RE: Final = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class _UnsetType:
+    """Sentinel type indicating an omitted tri-state update parameter."""
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+UNSET: Final[_UnsetType] = _UnsetType()
 
 
 def _unquote_etag(value: str | None) -> str | None:
@@ -2088,6 +2106,7 @@ class UnraidClient:
         script_name: str,
         background: bool = False,
         wait: bool = True,
+        args: list[str] | None = None,
     ) -> UserScriptExecuteResponse:
         """
         Execute a user script.
@@ -2096,15 +2115,19 @@ class UnraidClient:
             script_name: Name of the script to execute
             background: Run in background (default: False)
             wait: Wait for completion (default: True)
+            args: Optional positional command-line arguments
 
         Returns:
             Execution response
 
         """
+        payload: dict[str, Any] = {"background": background, "wait": wait}
+        if args is not None:
+            payload["args"] = args
         data = await self._request(
             "POST",
             f"/user-scripts/{script_name}/execute",
-            data={"background": background, "wait": wait},
+            data=payload,
         )
         return UserScriptExecuteResponse.model_validate(data)
 
@@ -2512,6 +2535,13 @@ class UnraidClient:
         self,
         sort_by: str | None = None,
         limit: int | None = None,
+        *,
+        name: str | None = None,
+        command: str | None = None,
+        pid: int | None = None,
+        user: str | None = None,
+        offset: int | None = None,
+        compact: bool | None = None,
     ) -> ProcessList:
         """
         List running processes on the Unraid server.
@@ -2519,9 +2549,15 @@ class UnraidClient:
         Args:
             sort_by: Sort field (e.g., "cpu", "memory")
             limit: Maximum number of processes to return
+            name: Optional process name filter
+            command: Optional command substring filter
+            pid: Optional exact process ID filter
+            user: Optional username filter
+            offset: Optional pagination offset
+            compact: Optional compact field projection toggle
 
         Returns:
-            List of running processes with resource usage
+            List of running processes with resource usage and pagination metadata
 
         """
         params: dict[str, Any] = {}
@@ -2529,6 +2565,18 @@ class UnraidClient:
             params["sort_by"] = sort_by
         if limit is not None:
             params["limit"] = limit
+        if name is not None:
+            params["name"] = name
+        if command is not None:
+            params["command"] = command
+        if pid is not None:
+            params["pid"] = pid
+        if user is not None:
+            params["user"] = user
+        if offset is not None:
+            params["offset"] = offset
+        if compact is not None:
+            params["compact"] = "true" if compact else "false"
         data = await self._request("GET", "/processes", params=params or None)
         return ProcessList.model_validate(data)
 
@@ -2600,8 +2648,9 @@ class UnraidClient:
     async def publish_mqtt_message(
         self,
         topic: str,
-        payload: str,
-        retained: bool = False,
+        payload: Any,
+        retained: bool | None = None,
+        qos: int | None = None,
     ) -> MQTTPublishResponse:
         """
         Publish a message to an MQTT topic.
@@ -2609,16 +2658,28 @@ class UnraidClient:
         Args:
             topic: MQTT topic to publish to
             payload: Message payload
-            retained: Whether the message should be retained by the broker
+            retained: Whether the message should be retained (omitted uses agent default)
+            qos: Optional MQTT QoS level (0, 1, or 2; omitted uses agent default)
 
         Returns:
             Publish result
 
+        Raises:
+            ValueError: If qos is outside 0..2.
+
         """
+        if qos is not None and (isinstance(qos, bool) or qos < 0 or qos > 2):
+            msg = "qos must be 0, 1, or 2"
+            raise ValueError(msg)
+        body: dict[str, Any] = {"topic": topic, "payload": payload}
+        if retained is not None:
+            body["retained"] = retained
+        if qos is not None:
+            body["qos"] = qos
         data = await self._request(
             "POST",
             "/mqtt/publish",
-            data={"topic": topic, "payload": payload, "retained": retained},
+            data=body,
         )
         return MQTTPublishResponse.model_validate(data)
 
@@ -3003,3 +3064,149 @@ class UnraidClient:
         """
         data = await self._request("GET", "/auth/me")
         return AuthMeResponse.model_validate(data)
+
+    # Persistent host settings endpoints (Issue #371)
+
+    async def get_system_time(self) -> SystemTimeSettings:
+        """Get current system time, timezone, and NTP configuration."""
+        data = await self._request("GET", "/settings/time")
+        return SystemTimeSettings.model_validate(data)
+
+    async def update_system_time(
+        self,
+        *,
+        time_zone: str | None = None,
+        use_ntp: bool | None = None,
+        ntp_servers: list[str] | None = None,
+        manual_date_time: str | None = None,
+    ) -> SystemTimeSettings:
+        """Apply a partial persistent update to system time and NTP configuration."""
+        payload: dict[str, Any] = {}
+        if time_zone is not None:
+            payload["time_zone"] = time_zone
+        if use_ntp is not None:
+            payload["use_ntp"] = use_ntp
+        if ntp_servers is not None:
+            payload["ntp_servers"] = ntp_servers
+        if manual_date_time is not None:
+            payload["manual_date_time"] = manual_date_time
+        data = await self._request("PUT", "/settings/time", json=payload)
+        return SystemTimeSettings.model_validate(data)
+
+    async def list_timezones(self) -> TimezoneList:
+        """List selectable Unraid timezones from timezones.key."""
+        data = await self._request("GET", "/settings/timezones")
+        return TimezoneList.model_validate(data)
+
+    async def get_ssh_settings(self) -> SSHSettings:
+        """Get persistent SSH configuration and live sshd daemon status."""
+        data = await self._request("GET", "/settings/ssh")
+        return SSHSettings.model_validate(data)
+
+    async def update_ssh_settings(
+        self,
+        *,
+        enabled: bool | None = None,
+        port: int | None = None,
+    ) -> SSHSettings:
+        """Apply a partial persistent update to SSH configuration."""
+        payload: dict[str, Any] = {}
+        if enabled is not None:
+            payload["enabled"] = enabled
+        if port is not None:
+            payload["port"] = port
+        data = await self._request("PUT", "/settings/ssh", json=payload)
+        return SSHSettings.model_validate(data)
+
+    async def get_ups_config(self) -> UPSConfig:
+        """Get built-in Unraid apcupsd UPS configuration and live daemon status."""
+        data = await self._request("GET", "/settings/ups")
+        return UPSConfig.model_validate(data)
+
+    async def update_ups_config(
+        self,
+        *,
+        enabled: bool | None = None,
+        ups_cable: str | None = None,
+        custom_ups_cable: str | None = None,
+        ups_type: str | None = None,
+        device: str | None = None,
+        override_ups_capacity: int | _UnsetType | None = UNSET,
+        battery_level: int | None = None,
+        minutes: int | None = None,
+        timeout: int | None = None,
+        kill_ups: bool | None = None,
+    ) -> UPSConfig:
+        """
+        Apply a partial persistent update to built-in apcupsd UPS configuration.
+
+        ``override_ups_capacity`` is tri-state:
+        - Omitted / ``UNSET``: preserve existing override value.
+        - ``int``: set manual nominal UPS capacity override in watts.
+        - ``None``: send explicit JSON ``null`` to clear the override.
+        """
+        payload: dict[str, Any] = {}
+        if enabled is not None:
+            payload["enabled"] = enabled
+        if ups_cable is not None:
+            payload["ups_cable"] = ups_cable
+        if custom_ups_cable is not None:
+            payload["custom_ups_cable"] = custom_ups_cable
+        if ups_type is not None:
+            payload["ups_type"] = ups_type
+        if device is not None:
+            payload["device"] = device
+        if override_ups_capacity is not UNSET:
+            payload["override_ups_capacity"] = override_ups_capacity
+        if battery_level is not None:
+            payload["battery_level"] = battery_level
+        if minutes is not None:
+            payload["minutes"] = minutes
+        if timeout is not None:
+            payload["timeout"] = timeout
+        if kill_ups is not None:
+            payload["kill_ups"] = kill_ups
+        data = await self._request("PUT", "/settings/ups", json=payload)
+        return UPSConfig.model_validate(data)
+
+    # Managed API token CRUD endpoints (Issue #371 — client-only)
+
+    async def list_auth_tokens(self) -> TokenListResponse:
+        """List metadata for all managed API tokens (requires admin bearer token)."""
+        data = await self._request("GET", "/auth/tokens")
+        return TokenListResponse.model_validate(data)
+
+    async def create_auth_token(
+        self,
+        name: str,
+        role: str,
+        *,
+        domains: list[str] | None = None,
+        expires_at: str | None = None,
+    ) -> CreateTokenResponse:
+        """Create a scoped managed API token (returns one-time plaintext secret)."""
+        payload: dict[str, Any] = {"name": name, "role": role}
+        if domains is not None:
+            payload["domains"] = domains
+        if expires_at is not None:
+            payload["expires_at"] = expires_at
+        data = await self._request("POST", "/auth/tokens", json=payload)
+        return CreateTokenResponse.model_validate(data)
+
+    async def revoke_auth_token(self, token_id: str) -> RevokeTokenResponse:
+        """
+        Revoke a managed API token by ID.
+
+        Raises:
+            ValueError: If token_id fails format validation.
+            UnraidForbiddenError: If caller lacks admin bearer credentials (403).
+            UnraidNotFoundError: If token_id is unknown (404).
+            UnraidConflictError: If revoking the last active admin token without
+                legacy API_TOKEN configured (409).
+
+        """
+        if not _TOKEN_ID_RE.fullmatch(token_id):
+            msg = "token_id must be 1-64 alphanumeric, underscore, or hyphen characters"
+            raise ValueError(msg)
+        data = await self._request("DELETE", f"/auth/tokens/{quote(token_id, safe='')}")
+        return RevokeTokenResponse.model_validate(data)

@@ -119,6 +119,18 @@ DISKS_METADATA = {
     "2.bytes_per_sector": None,
     "2.partitions": None,
 }
+VM_ICONS = {
+    "0.id": "sample-vm-icon",
+    "0.name": "Windows 11",
+    "0.state": "running",
+    "0.has_local_icon": True,
+    "0.icon_hash": "c0ffee00c0ffee00",
+    "1.id": "sample-vm-plain",
+    "1.name": "Appliance",
+    "1.state": "shut off",
+    "1.has_local_icon": False,
+    "1.icon_hash": None,
+}
 
 REST = {
     "disks-assignable": (
@@ -503,6 +515,245 @@ REST = {
             "devices.1.max_power": "200mA",
         },
     ),
+    "auth-tokens-list": (
+        "list_auth_tokens",
+        (),
+        {
+            "legacy_api_token_configured": True,
+            "tokens.0.id": "tok_0000000000000001",
+            "tokens.0.name": "admin-cli",
+            "tokens.0.prefix": "uma_contract",
+            "tokens.0.role": "admin",
+            "tokens.0.domains": [],
+            "tokens.0.revoked": False,
+            "tokens.1.id": "tok_0000000000000002",
+            "tokens.1.name": "home-assistant",
+            "tokens.1.role": "operator",
+            "tokens.1.domains": ["docker", "vm"],
+            "tokens.1.expires_at": "2099-01-01T00:00:00Z",
+            "tokens.1.last_used_at": "2026-01-01T00:00:00Z",
+            "tokens.1.revoked": False,
+            "tokens.2.id": "tok_0000000000000003",
+            "tokens.2.name": "grafana",
+            "tokens.2.role": "read_only",
+            "tokens.2.domains": [],
+            "tokens.2.revoked": False,
+        },
+    ),
+    "auth-tokens-create": (
+        "create_auth_token",
+        ("automation-docker", "operator"),
+        {
+            "token": "uma_0000000000000000000000000000000000000000000",
+            "id": "tok_0000000000000004",
+            "name": "automation-docker",
+            "prefix": "uma_00000000",
+            "role": "operator",
+            "domains": ["docker", "vm"],
+            "created_at": "2026-01-01T00:00:00Z",
+            "expires_at": "2099-01-01T00:00:00Z",
+            "revoked": False,
+        },
+        {"domains": ["docker", "vm"], "expires_at": "2099-01-01T00:00:00Z"},
+        {
+            "name": "automation-docker",
+            "role": "operator",
+            "domains": ["docker", "vm"],
+            "expires_at": "2099-01-01T00:00:00Z",
+        },
+    ),
+    "auth-tokens-revoke": (
+        "revoke_auth_token",
+        ("tok_0000000000000002",),
+        {
+            "success": True,
+            "message": "API token revoked successfully",
+            "token.id": "tok_0000000000000002",
+            "token.name": "home-assistant",
+            "token.role": "operator",
+            "token.domains": ["docker", "vm"],
+            "token.revoked": True,
+        },
+    ),
+    "mover-active-no-progress": (
+        "get_mover_settings",
+        (),
+        {
+            "active": True,
+            "current_throughput_mbs": 0,
+            "progress_total_bytes": None,
+            "progress_remaining_bytes": None,
+            "progress_moved_bytes": None,
+            "progress_percent": None,
+            "throughput_bytes_per_second": None,
+            "eta_seconds": None,
+            "status_source": "native",
+        },
+    ),
+    "mover-active-progress": (
+        "get_mover_settings",
+        (),
+        {
+            "active": True,
+            "current_throughput_mbs": 2.5,
+            "progress_total_bytes": 20000000,
+            "progress_remaining_bytes": 5000000,
+            "progress_moved_bytes": 15000000,
+            "progress_percent": 75,
+            "throughput_bytes_per_second": 2500000,
+            "eta_seconds": 2,
+            "status_source": "native",
+        },
+    ),
+    "mover-completed": (
+        "get_mover_settings",
+        (),
+        {
+            "active": False,
+            "last_run_finish": "2026-01-02T03:04:05Z",
+            "last_run_files_moved": 12,
+            "last_run_bytes_moved": 20000000,
+            "progress_percent": None,
+            "status_source": "native",
+        },
+    ),
+    "mover-empty": (
+        "get_mover_settings",
+        (),
+        {
+            "active": False,
+            "last_run_files_moved": 0,
+            "progress_total_bytes": None,
+            "progress_percent": None,
+            "status_source": None,
+        },
+    ),
+    "mover-idle": (
+        "get_mover_settings",
+        (),
+        {
+            "active": False,
+            "progress_total_bytes": None,
+            "progress_percent": None,
+            "status_source": "native",
+        },
+    ),
+    "settings-ssh": (
+        "get_ssh_settings",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "port": 22,
+            "timestamp": "2026-01-01T00:00:00Z",
+        },
+    ),
+    "settings-ssh-update": (
+        "update_ssh_settings",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "port": 2222,
+            "timestamp": "2026-01-01T00:00:00Z",
+        },
+        {"port": 2222},
+        {"port": 2222},
+    ),
+    "settings-time": (
+        "get_system_time",
+        (),
+        {
+            "current_time": "2026-01-01T00:00:00Z",
+            "time_zone": "UTC",
+            "use_ntp": True,
+            "ntp_running": True,
+            "ntp_servers": ["pool.ntp.org", "", "", ""],
+        },
+    ),
+    "settings-time-update": (
+        "update_system_time",
+        (),
+        {
+            "current_time": "2026-01-01T00:00:00Z",
+            "time_zone": "America/New_York",
+            "use_ntp": True,
+            "ntp_running": True,
+            "ntp_servers": ["time1.google.com", "time2.google.com", "", ""],
+        },
+        {
+            "time_zone": "America/New_York",
+            "use_ntp": True,
+            "ntp_servers": ["time1.google.com", "time2.google.com", "", ""],
+        },
+        {
+            "time_zone": "America/New_York",
+            "use_ntp": True,
+            "ntp_servers": ["time1.google.com", "time2.google.com", "", ""],
+        },
+    ),
+    "settings-timezones": (
+        "list_timezones",
+        (),
+        {
+            "count": 2,
+            "timezones.0.value": "UTC",
+            "timezones.0.label": "(UTC+00:00) Coordinated Universal Time",
+            "timezones.1.value": "America/New_York",
+            "timezones.1.label": "(UTC-05:00) Eastern Time (US & Canada)",
+        },
+    ),
+    "settings-ups": (
+        "get_ups_config",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "ups_cable": "usb",
+            "custom_ups_cable": "",
+            "ups_type": "usb",
+            "device": "",
+            "override_ups_capacity": 1000,
+            "battery_level": 10,
+            "minutes": 10,
+            "timeout": 0,
+            "kill_ups": False,
+            "nis_ip": "127.0.0.1",
+            "net_server": "on",
+            "ups_name": "LabUPS",
+            "model_name": "APC Back-UPS 1500",
+        },
+    ),
+    "settings-ups-update": (
+        "update_ups_config",
+        (),
+        {
+            "enabled": True,
+            "running": True,
+            "ups_cable": "usb",
+            "ups_type": "usb",
+            "override_ups_capacity": None,
+            "battery_level": 20,
+            "minutes": 15,
+            "timeout": 0,
+            "kill_ups": True,
+            "ups_name": "LabUPS",
+            "model_name": "APC Back-UPS 1500",
+        },
+        {
+            "override_ups_capacity": None,
+            "battery_level": 20,
+            "minutes": 15,
+            "kill_ups": True,
+        },
+        {
+            "override_ups_capacity": None,
+            "battery_level": 20,
+            "minutes": 15,
+            "kill_ups": True,
+        },
+    ),
+    "vm-icons": ("list_vms", (), VM_ICONS),
 }
 ERRORS = {
     "array-slot-parity-conflict": (
@@ -518,6 +769,13 @@ ERRORS = {
         UnraidForbiddenError,
         403,
         "Forbidden: insufficient token permissions",
+    ),
+    "auth-tokens-revoke-last-admin": (
+        "revoke_auth_token",
+        ("tok_0000000000000001",),
+        UnraidConflictError,
+        409,
+        "cannot revoke the last active admin token when no legacy API_TOKEN is configured",
     ),
     "disks-assignable-unavailable": (
         "list_assignable_disks",
@@ -574,8 +832,15 @@ ERRORS = {
 @pytest.mark.parametrize("case", REST)
 async def test_rest_contract(case):
     """Assert what the integration consumes from a real REST response."""
-    method, args, expected = REST[case]
-    value = await request(case, method, *args)
+    entry = REST[case]
+    method, args, expected = entry[0], entry[1], entry[2]
+    kwargs = entry[3] if len(entry) > 3 else None
+    if len(entry) > 4:
+        value = await request(
+            case, method, *args, kwargs=kwargs, expected_json=entry[4]
+        )
+    else:
+        value = await request(case, method, *args, kwargs=kwargs)
     if isinstance(expected, list):
         assert value == expected
     else:

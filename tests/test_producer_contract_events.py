@@ -15,6 +15,7 @@ from custom_components.unraid_management_agent.api.events import (
     SourceStatusChangedEvent,
     UnknownEvent,
     UPSStatusUpdateEvent,
+    VMListUpdateEvent,
     ZFSPoolUpdateEvent,
     parse_event,
 )
@@ -24,6 +25,7 @@ from tests.test_producer_contract_rest import (
     NOTIFICATIONS,
     NUT,
     UPS,
+    VM_ICONS,
     ZFS_LIST,
 )
 
@@ -68,6 +70,22 @@ EVENTS = {
         },
     ),
     "zfs-pools-event": (ZFSPoolUpdateEvent, ZFS_LIST),
+    "mover-event": (
+        UnknownEvent,
+        {
+            "event": "mover_update",
+            "data.active": True,
+            "data.current_throughput_mbs": 2.5,
+            "data.progress_total_bytes": 20000000,
+            "data.progress_remaining_bytes": 5000000,
+            "data.progress_moved_bytes": 15000000,
+            "data.progress_percent": 75,
+            "data.throughput_bytes_per_second": 2500000,
+            "data.eta_seconds": 2,
+            "data.status_source": "native",
+        },
+    ),
+    "vm-icons-event": (VMListUpdateEvent, VM_ICONS),
 }
 
 
