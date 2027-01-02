@@ -8,6 +8,7 @@ from custom_components.unraid_management_agent.api.models import (
     AlertRule,
     AlertsStatusResponse,
     ArrayStatus,
+    AssignableDiskList,
     CollectorStatus,
     ContainerInfo,
     ContainerUpdatesResult,
@@ -32,6 +33,7 @@ from custom_components.unraid_management_agent.api.models import (
     RegistrationInfo,
     ShareInfo,
     StorageTopology,
+    SystemBootInfo,
     SystemInfo,
     SystemServiceList,
     UnassignedInfo,
@@ -53,12 +55,20 @@ class UnraidTelemetrySource(Protocol):
         """Get system info."""
         ...
 
+    async def get_system_boot(self) -> SystemBootInfo:
+        """Get system boot and internal-boot eligibility info."""
+        ...
+
     async def get_array_status(self) -> ArrayStatus:
         """Get array status."""
         ...
 
     async def list_disks(self) -> list[DiskInfo]:
         """List disks."""
+        ...
+
+    async def list_assignable_disks(self) -> AssignableDiskList:
+        """List native assignable disks from devs.ini."""
         ...
 
     async def list_containers(self) -> list[ContainerInfo]:

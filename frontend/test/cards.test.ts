@@ -857,6 +857,91 @@ describe("Unraid Custom Cards", () => {
     document.body.removeChild(card);
   });
 
+  it("renders Docker 7.x Tailscale, orphan, health, and autostart badges when present", async () => {
+    const card = new UnraidDockerCard();
+    card.setConfig({ type: "custom:unraid-management-agent-docker-card", view_mode: "list" });
+    const hass = createMockHass();
+    hass.states["switch.cube_docker_container_plex"] = {
+      entity_id: "switch.cube_docker_container_plex",
+      state: "on",
+      attributes: {
+        friendly_name: "plex",
+        tailscale_enabled: true,
+        tailscale_online: true,
+        tailscale_needs_auth: false,
+        tailscale_key_expired: false,
+        is_orphaned: true,
+        health: { status: "unhealthy", failing_streak: 3 },
+        auto_start_order: 1,
+        auto_start_wait: 15,
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    hass.states["binary_sensor.cube_container_plex_tailscale_attention"] = {
+      entity_id: "binary_sensor.cube_container_plex_tailscale_attention",
+      state: "on",
+      attributes: {
+        friendly_name: "Container plex Tailscale Attention",
+        needs_auth: true,
+        online: false,
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    const withReg = withMockRegistry(hass);
+    withReg.entities!["binary_sensor.cube_container_plex_tailscale_attention"] = {
+      entity_id: "binary_sensor.cube_container_plex_tailscale_attention",
+      platform: "unraid_management_agent",
+      device_id: "dev_1",
+      translation_key: "container_tailscale_attention",
+    };
+    card.hass = withReg;
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const listText = card.shadowRoot?.textContent ?? "";
+    expect(listText).toContain("Unhealthy");
+    expect(listText).toContain("TS Auth");
+    expect(listText).toContain("Orphaned");
+    expect(listText).toContain("#1 · 15s");
+    expect(listText).toContain("1 Tailscale");
+
+    // Switch to grid view and verify compact badges render too
+    card._viewMode = "grid";
+    await card.updateComplete;
+    const gridText = card.shadowRoot?.textContent ?? "";
+    expect(gridText).toContain("TS Auth");
+    expect(gridText).toContain("Orphan");
+    expect(gridText).toContain("#1 · 15s");
+
+    // Healthy Tailscale container with no attention renders online Tailscale badge
+    withReg.states["binary_sensor.cube_container_plex_tailscale_attention"] = {
+      ...withReg.states["binary_sensor.cube_container_plex_tailscale_attention"]!,
+      state: "off",
+      attributes: { online: true, needs_auth: false, key_expired: false },
+    };
+    withReg.states["switch.cube_docker_container_plex"] = {
+      ...withReg.states["switch.cube_docker_container_plex"]!,
+      attributes: {
+        friendly_name: "plex",
+        tailscale_enabled: true,
+        tailscale_online: true,
+        health: { status: "healthy", failing_streak: 0 },
+      },
+    };
+    card.hass = { ...withReg };
+    card._viewMode = "list";
+    await card.updateComplete;
+    const healthyText = card.shadowRoot?.textContent ?? "";
+    expect(healthyText).toContain("Healthy");
+    expect(healthyText).toContain("Tailscale");
+    expect(healthyText).not.toContain("TS Auth");
+    expect(healthyText).not.toContain("Orphaned");
+
+    document.body.removeChild(card);
+  });
+
   it("correctly formats UPS runtime for duration strings and numeric values", () => {
     expect(formatRuntime("1 hour 41 minutes")).toBe("1 hour 41 minutes");
     expect(formatRuntime("1 hour 41 minutes min")).toBe("1 hour 41 minutes");
@@ -2144,7 +2229,95 @@ describe("Unraid Custom Cards", () => {
     expect(card.shadowRoot?.innerHTML).toContain("Notifications Center");
     expect(card.shadowRoot?.innerHTML).toContain("Critical Issues");
     expect(card.shadowRoot?.innerHTML).toContain("Action Required");
+    // Without the archive_all_notifications control entity, no mutating action buttons render
+    expect(card.shadowRoot?.textContent).not.toContain("Archive All");
+    expect(card.shadowRoot?.textContent).not.toContain("Purge Archive");
     document.body.removeChild(card);
+  });
+
+  it("UnraidNotificationsCard dispatches bulk archive, importance archive, and confirmed purge actions", async () => {
+    const mockHass = createMockHass();
+    mockHass.callService = vi.fn(async () => undefined);
+    mockHass.states["sensor.cube_notifications"] = {
+      entity_id: "sensor.cube_notifications",
+      state: "3",
+      attributes: { unread_count: 3, archived_count: 4, total_count: 7 },
+      last_changed: "2026-01-01T00:00:00Z",
+      last_updated: "2026-01-01T00:00:00Z",
+    };
+    mockHass.states["button.cube_archive_all_notifications"] = {
+      entity_id: "button.cube_archive_all_notifications",
+      state: "unknown",
+      attributes: {},
+      last_changed: "2026-01-01T00:00:00Z",
+      last_updated: "2026-01-01T00:00:00Z",
+    };
+    mockHass.entities!["sensor.cube_notifications"] = {
+      entity_id: "sensor.cube_notifications",
+      device_id: "dev_1",
+      platform: "unraid_management_agent",
+      translation_key: "notifications",
+    };
+    mockHass.entities!["button.cube_archive_all_notifications"] = {
+      entity_id: "button.cube_archive_all_notifications",
+      device_id: "dev_1",
+      platform: "unraid_management_agent",
+      translation_key: "archive_all_notifications",
+    };
+
+    const card = new UnraidNotificationsCard();
+    card.setConfig({ type: "custom:unraid-management-agent-notifications-card" });
+    card.hass = mockHass;
+    document.body.appendChild(card);
+    try {
+      await card.updateComplete;
+      const buttons = () =>
+        Array.from(card.shadowRoot!.querySelectorAll<HTMLButtonElement>("button"));
+      const findBtn = (label: string) =>
+        buttons().find((b) => b.textContent?.trim() === label);
+
+      const archiveNotices = findBtn("Archive Notices");
+      expect(archiveNotices).toBeDefined();
+      archiveNotices!.click();
+      await Promise.resolve();
+      await card.updateComplete;
+      expect(mockHass.callService).toHaveBeenCalledWith(
+        "unraid_management_agent",
+        "archive_notifications",
+        { config_entry_id: "uuid-1234", importance: "info" }
+      );
+
+      const archiveAll = findBtn("Archive All");
+      expect(archiveAll).toBeDefined();
+      archiveAll!.click();
+      await Promise.resolve();
+      await card.updateComplete;
+      expect(mockHass.callService).toHaveBeenCalledWith(
+        "unraid_management_agent",
+        "archive_notifications",
+        { config_entry_id: "uuid-1234" }
+      );
+
+      const purgeBtn = findBtn("Purge Archive (4)");
+      expect(purgeBtn).toBeDefined();
+      purgeBtn!.click();
+      await card.updateComplete;
+      // Purge must require confirmation before calling the service
+      expect(mockHass.callService).toHaveBeenCalledTimes(2);
+
+      const confirmPurge = findBtn("Purge");
+      expect(confirmPurge).toBeDefined();
+      confirmPurge!.click();
+      await Promise.resolve();
+      await card.updateComplete;
+      expect(mockHass.callService).toHaveBeenCalledWith(
+        "unraid_management_agent",
+        "purge_archived_notifications",
+        { config_entry_id: "uuid-1234" }
+      );
+    } finally {
+      card.remove();
+    }
   });
 
   it("renders UnraidMaintenanceCard with flash and parity telemetry", async () => {
@@ -2157,6 +2330,96 @@ describe("Unraid Custom Cards", () => {
     expect(card.shadowRoot?.innerHTML).toContain("Maintenance &amp; Operations");
     expect(card.shadowRoot?.innerHTML).toContain("Flash Boot Drive");
     expect(card.shadowRoot?.innerHTML).toContain("Parity Health");
+    document.body.removeChild(card);
+  });
+
+  it("renders live plugin update progress and installability on UnraidMaintenanceCard", async () => {
+    const card = new UnraidMaintenanceCard();
+    card.setConfig({ type: "custom:unraid-management-agent-maintenance-card" });
+    const hass = createMockHass();
+    const now = "2026-01-01T00:00:00Z";
+    hass.states["sensor.cube_plugins_with_updates"] = {
+      entity_id: "sensor.cube_plugins_with_updates",
+      state: "2",
+      attributes: {},
+      last_changed: now,
+      last_updated: now,
+    };
+    const caPlugin = {
+      entity_id: "update.cube_plugin_community_applications",
+      state: "on",
+      attributes: {
+        title: "community.applications",
+        installed_version: "2026.10.01",
+        latest_version: "2026.11.01",
+        supported_features: 5,
+        in_progress: false,
+      },
+      last_changed: now,
+      last_updated: now,
+    };
+    hass.states[caPlugin.entity_id] = caPlugin;
+    hass.states["update.cube_plugin_unraid_management_agent"] = {
+      entity_id: "update.cube_plugin_unraid_management_agent",
+      state: "on",
+      attributes: {
+        title: "unraid-management-agent",
+        installed_version: "2026.10.01",
+        latest_version: "2026.12.01",
+        supported_features: 0,
+        protected: true,
+        in_progress: false,
+      },
+      last_changed: now,
+      last_updated: now,
+    };
+    const wrapped = withMockRegistry(hass);
+    wrapped.entities = {
+      ...wrapped.entities,
+      "update.cube_plugin_community_applications": {
+        entity_id: "update.cube_plugin_community_applications",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "plugin",
+      },
+      "update.cube_plugin_unraid_management_agent": {
+        entity_id: "update.cube_plugin_unraid_management_agent",
+        device_id: "dev_1",
+        platform: "unraid_management_agent",
+        translation_key: "plugin",
+      },
+    };
+    card.hass = wrapped;
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const htmlPending = card.shadowRoot?.innerHTML ?? "";
+    expect(htmlPending).toContain("1 installable");
+    expect(htmlPending).toContain("community.applications");
+    expect(htmlPending).toContain("INSTALLABLE");
+    expect(htmlPending).toContain("unraid-management-agent");
+    expect(htmlPending).toContain("PROTECTED");
+
+    // Live in-progress state
+    card.hass = {
+      ...wrapped,
+      states: {
+        ...wrapped.states,
+        [caPlugin.entity_id]: {
+          ...caPlugin,
+          attributes: {
+            ...caPlugin.attributes,
+            in_progress: true,
+          },
+        },
+      },
+    };
+    await card.updateComplete;
+
+    const htmlUpdating = card.shadowRoot?.innerHTML ?? "";
+    expect(htmlUpdating).toContain("Updating Plugins");
+    expect(htmlUpdating).toContain("UPDATING");
+    expect(htmlUpdating).toContain("Updating community.applications in progress");
     document.body.removeChild(card);
   });
 
@@ -2747,6 +3010,167 @@ describe("Home Assistant locale formatting", () => {
         maximumFractionDigits: digits,
       });
       expect(text).toBe(digits === 0 ? "2" : `1.5${"0".repeat(digits - 1)}`);
+    }
+  });
+});
+
+describe("Operational health and array degradation indicators (#364)", () => {
+  it("renders Array Degraded badge and breakdown row in UnraidStorageCard when array_degraded is on", async () => {
+    const card = new UnraidStorageCard();
+    card.setConfig({ type: "custom:unraid-management-agent-storage-card" });
+    const mockHass = createMockHass();
+    mockHass.states["binary_sensor.cube_array_degraded"] = {
+      entity_id: "binary_sensor.cube_array_degraded",
+      state: "on",
+      attributes: {
+        friendly_name: "Cube Array Degraded",
+        device_class: "problem",
+        num_disabled_disks: 1,
+        num_invalid_disks: 1,
+        num_missing_disks: 1,
+        num_unmountable_disks: 1,
+        fs_state: "Started",
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    card.hass = withMockRegistry(mockHass);
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const text = card.shadowRoot?.textContent ?? "";
+    expect(text).toContain("Array Degraded");
+    expect(text).toContain("1 disabled");
+    expect(text).toContain("1 invalid");
+    expect(text).toContain("1 missing");
+    expect(text).toContain("1 unmountable");
+    expect(text).toContain("FS: Started");
+
+    let moreInfoEntityId: string | undefined;
+    card.addEventListener("hass-more-info", ((e: CustomEvent) => {
+      moreInfoEntityId = e.detail?.entityId;
+    }) as EventListener);
+    const degradedRow = card.shadowRoot?.querySelector(
+      'button[data-health-alert="array_degraded"]'
+    ) as HTMLButtonElement | null;
+    expect(degradedRow).not.toBeNull();
+    degradedRow!.click();
+    expect(moreInfoEntityId).toBe("binary_sensor.cube_array_degraded");
+
+    document.body.removeChild(card);
+  });
+
+  it("hides Array Degraded indicator in UnraidStorageCard when array_degraded is off or unavailable", async () => {
+    for (const state of ["off", "unavailable"]) {
+      const card = new UnraidStorageCard();
+      card.setConfig({ type: "custom:unraid-management-agent-storage-card" });
+      const mockHass = createMockHass();
+      mockHass.states["binary_sensor.cube_array_degraded"] = {
+        entity_id: "binary_sensor.cube_array_degraded",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      card.hass = withMockRegistry(mockHass);
+      document.body.appendChild(card);
+      await card.updateComplete;
+
+      expect(card.shadowRoot?.textContent ?? "").not.toContain("Array Degraded");
+      document.body.removeChild(card);
+    }
+  });
+
+  it("renders Safe Mode, Config Error, and Array Degraded indicators in UnraidServerCard when on", async () => {
+    const card = new UnraidServerCard();
+    card.setConfig({ type: "custom:unraid-management-agent-server-card" });
+    const mockHass = createMockHass();
+    delete mockHass.states["sensor.cube_notifications_unread_alert"];
+    mockHass.states["binary_sensor.cube_safe_mode"] = {
+      entity_id: "binary_sensor.cube_safe_mode",
+      state: "on",
+      attributes: { device_class: "problem", start_mode: "Normal" },
+      last_changed: "",
+      last_updated: "",
+    };
+    mockHass.states["binary_sensor.cube_config_problem"] = {
+      entity_id: "binary_sensor.cube_config_problem",
+      state: "on",
+      attributes: {
+        device_class: "problem",
+        config_error: "invalid",
+        start_mode: "Normal",
+      },
+      last_changed: "",
+      last_updated: "",
+    };
+    mockHass.states["binary_sensor.cube_array_degraded"] = {
+      entity_id: "binary_sensor.cube_array_degraded",
+      state: "on",
+      attributes: { device_class: "problem", num_disabled_disks: 1 },
+      last_changed: "",
+      last_updated: "",
+    };
+    card.hass = withMockRegistry(mockHass);
+    document.body.appendChild(card);
+    await card.updateComplete;
+
+    const text = card.shadowRoot?.textContent ?? "";
+    expect(text).toContain("Safe Mode");
+    expect(text).toContain("Config Error");
+    expect(text).toContain("Array Degraded");
+    expect(text).not.toContain("Normal • Healthy");
+
+    let moreInfoEntityId: string | undefined;
+    card.addEventListener("hass-more-info", ((e: CustomEvent) => {
+      moreInfoEntityId = e.detail?.entityId;
+    }) as EventListener);
+    const healthBtn = card.shadowRoot?.querySelector(
+      'button[data-health-summary]'
+    ) as HTMLButtonElement | null;
+    expect(healthBtn).not.toBeNull();
+    healthBtn!.click();
+    expect(moreInfoEntityId).toBe("binary_sensor.cube_config_problem");
+
+    document.body.removeChild(card);
+  });
+
+  it("keeps Normal • Healthy in UnraidServerCard when health problem sensors are off or unavailable", async () => {
+    for (const state of ["off", "unavailable"]) {
+      const card = new UnraidServerCard();
+      card.setConfig({ type: "custom:unraid-management-agent-server-card" });
+      const mockHass = createMockHass();
+      mockHass.states["binary_sensor.cube_safe_mode"] = {
+        entity_id: "binary_sensor.cube_safe_mode",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      mockHass.states["binary_sensor.cube_config_problem"] = {
+        entity_id: "binary_sensor.cube_config_problem",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      mockHass.states["binary_sensor.cube_array_degraded"] = {
+        entity_id: "binary_sensor.cube_array_degraded",
+        state,
+        attributes: { device_class: "problem" },
+        last_changed: "",
+        last_updated: "",
+      };
+      card.hass = withMockRegistry(mockHass);
+      document.body.appendChild(card);
+      await card.updateComplete;
+
+      const text = card.shadowRoot?.textContent ?? "";
+      expect(text).toContain("Normal • Healthy");
+      expect(text).not.toContain("Safe Mode");
+      expect(text).not.toContain("Config Error");
+      expect(text).not.toContain("Array Degraded");
+      document.body.removeChild(card);
     }
   });
 });

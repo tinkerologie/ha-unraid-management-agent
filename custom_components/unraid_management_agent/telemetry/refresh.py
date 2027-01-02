@@ -8,6 +8,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from custom_components.unraid_management_agent.api.exceptions import (
+    UnraidAPIError,
     UnraidAuthenticationError,
     UnraidNotFoundError,
     UnraidTimeoutError,
@@ -16,6 +17,7 @@ from custom_components.unraid_management_agent.api.models import (
     AlertRule,
     AlertsStatusResponse,
     ArrayStatus,
+    AssignableDiskList,
     CollectorStatus,
     ContainerInfo,
     ContainerUpdatesResult,
@@ -41,6 +43,7 @@ from custom_components.unraid_management_agent.api.models import (
     RegistrationInfo,
     ShareInfo,
     StorageTopology,
+    SystemBootInfo,
     SystemInfo,
     SystemServiceList,
     UnassignedInfo,
@@ -76,6 +79,7 @@ class Fetch[T]:
     label: str
     read: Callable[[], Awaitable[T | None]]
     suppress_404: bool = False
+    suppress_statuses: frozenset[int] = frozenset()
     skip_key: str | None = None
     retained: T | None = None
     enabled: bool = True
@@ -99,6 +103,12 @@ class Fetch[T]:
                 isinstance(err, UnraidNotFoundError) or "404" in str(err)
             ):
                 return
+            if (
+                self.suppress_statuses
+                and isinstance(err, UnraidAPIError)
+                and err.status_code in self.suppress_statuses
+            ):
+                return
             _LOGGER.debug("Error fetching %s: %s", self.label, err)
 
 
@@ -109,6 +119,7 @@ class RefreshPlan:
     system: Fetch[SystemInfo]
     array: Fetch[ArrayStatus]
     disks: Fetch[list[DiskInfo]]
+    assignable_disks: Fetch[AssignableDiskList]
     containers: Fetch[list[ContainerInfo]]
     vms: Fetch[list[VMInfo]]
     ups: Fetch[UPSInfo]
@@ -127,6 +138,7 @@ class RefreshPlan:
     parity_schedule: Fetch[ParitySchedule]
     parity_history: Fetch[ParityHistory]
     flash_info: Fetch[FlashDriveInfo]
+    system_boot: Fetch[SystemBootInfo]
     plugins: Fetch[PluginList]
     update_status: Fetch[UpdateStatus]
     docker_settings: Fetch[DockerSettings]
@@ -179,6 +191,12 @@ def build_plan(
             source.list_disks,
             skip_key="disks",
             retained=current.disks if current else None,
+        ),
+        assignable_disks=Fetch(
+            "assignable disks",
+            source.list_assignable_disks,
+            suppress_404=True,
+            suppress_statuses=frozenset({503}),
         ),
         containers=Fetch(
             "containers",
@@ -255,6 +273,9 @@ def build_plan(
         parity_schedule=Fetch("parity schedule", source.get_parity_schedule),
         parity_history=Fetch("parity history", parity_history),
         flash_info=Fetch("flash info", source.get_flash_info),
+        system_boot=Fetch(
+            "system boot info", source.get_system_boot, suppress_404=True
+        ),
         plugins=Fetch("plugins", source.list_plugins),
         update_status=Fetch("update status", source.get_update_status),
         docker_settings=Fetch("docker settings", source.get_docker_settings),
@@ -330,7 +351,7 @@ _DERIVED_FIELDS = {
     "system_services",
     "alert_statuses",
 }
-_EVENT_ONLY_FIELDS = {"zfs_datasets", "zfs_snapshots"}
+_EVENT_ONLY_FIELDS = {"zfs_datasets", "zfs_snapshots", "plugin_operation"}
 _INTERMEDIATE_READS = {
     "notification_overview",
     "unassigned_info",
@@ -369,6 +390,7 @@ def assemble(plan: RefreshPlan, current: UnraidData | None) -> UnraidData:
         system=plan.system.value,
         array=plan.array.value,
         disks=plan.disks.value,
+        assignable_disks=plan.assignable_disks.value,
         containers=plan.containers.value,
         vms=plan.vms.value,
         ups=plan.ups.value,
@@ -390,6 +412,7 @@ def assemble(plan: RefreshPlan, current: UnraidData | None) -> UnraidData:
         parity_schedule=plan.parity_schedule.value,
         parity_history=plan.parity_history.value,
         flash_info=plan.flash_info.value,
+        system_boot=plan.system_boot.value,
         plugins=plan.plugins.value,
         update_status=plan.update_status.value,
         docker_settings=plan.docker_settings.value,
@@ -417,4 +440,5 @@ def assemble(plan: RefreshPlan, current: UnraidData | None) -> UnraidData:
         storage_topology=plan.storage_topology.value,
         network_cards=plan.network_cards.value,
         vm_guest=plan.vm_guest.value,
+        plugin_operation=current.plugin_operation if current else None,
     )

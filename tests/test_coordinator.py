@@ -585,6 +585,7 @@ class TestCoordinatorWebSocketManagement:
             on_message=coordinator._handle_raw_message,
             on_connect=coordinator._handle_ws_connect,
             on_disconnect=coordinator._handle_ws_disconnect,
+            on_auth_error=coordinator._handle_ws_auth_error,
             auto_reconnect=True,
             reconnect_delays=[1, 2, 5, 10, 30],
             max_retries=10,

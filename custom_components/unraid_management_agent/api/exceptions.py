@@ -1,5 +1,17 @@
 """Exceptions for the Uma API client."""
 
+from __future__ import annotations
+
+import re
+from typing import Final
+
+UMA_TOKEN_PATTERN: Final = re.compile(r"\buma_[A-Za-z0-9_-]+")
+
+
+def redact_uma_tokens(text: str, replacement: str = "[REDACTED]") -> str:
+    """Replace embedded uma_* bearer token secrets in text."""
+    return UMA_TOKEN_PATTERN.sub(replacement, text)
+
 
 class UnraidAPIError(Exception):
     """Base exception for all Unraid API errors."""
@@ -22,6 +34,14 @@ class UnraidConnectionError(UnraidAPIError):
 
 class UnraidAuthenticationError(UnraidAPIError):
     """Exception raised when the agent rejects the API token (HTTP 401)."""
+
+
+class UnraidForbiddenError(UnraidAPIError):
+    """Exception raised when the token lacks permission for an action (HTTP 403)."""
+
+
+class UnraidInsufficientStorageError(UnraidAPIError):
+    """Exception raised when the server lacks free storage space (HTTP 507)."""
 
 
 class UnraidTimeoutError(UnraidConnectionError):

@@ -315,6 +315,7 @@ export class UnraidStorageCard extends BaseUnraidCard {
 
   protected override render(): TemplateResult {
     const arrayUsage = this.getEntity("array_usage");
+    const arrayDegraded = this.getEntity("array_degraded", "binary_sensor");
     const paritySwitch = this.getEntity("parity_check", "switch");
     const lastCheckDate = this.getEntity("last_parity_check_date") || this.getEntity("last_parity_check");
     const lastCheckErrors = this.getEntity("last_parity_check_errors");
@@ -323,6 +324,33 @@ export class UnraidStorageCard extends BaseUnraidCard {
     const usedStr = (arrayUsage?.attributes?.capacity_used as string) || "";
     const totalStr = (arrayUsage?.attributes?.capacity_total as string) || "";
     const freeStr = (arrayUsage?.attributes?.capacity_free as string) || "";
+
+    const isArrayDegraded =
+      this.isUsable(arrayDegraded) &&
+      arrayDegraded!.state.toLowerCase().trim() === "on";
+    const degradedAttrs = arrayDegraded?.attributes ?? arrayUsage?.attributes ?? {};
+    const degradedParts: string[] = [];
+    const degradedCounts: Array<[string, string]> = [
+      ["num_disabled_disks", "disabled"],
+      ["num_invalid_disks", "invalid"],
+      ["num_missing_disks", "missing"],
+      ["num_unmountable_disks", "unmountable"],
+    ];
+    for (const [attr, label] of degradedCounts) {
+      const count = Number(degradedAttrs[attr] ?? arrayUsage?.attributes?.[attr] ?? 0);
+      if (Number.isFinite(count) && count > 0) {
+        degradedParts.push(`${count} ${label}`);
+      }
+    }
+    const fsState =
+      (typeof degradedAttrs.fs_state === "string" && degradedAttrs.fs_state.trim()) ||
+      (typeof arrayUsage?.attributes?.fs_state === "string" &&
+        arrayUsage.attributes.fs_state.trim()) ||
+      "";
+    if (fsState) {
+      degradedParts.push(`FS: ${fsState}`);
+    }
+    const degradedDetailText = degradedParts.join(" • ");
 
     const { validity, activity, progressPct } = this.getParityViewState();
     const isChecking = activity === "running" || activity === "paused";
@@ -343,6 +371,14 @@ export class UnraidStorageCard extends BaseUnraidCard {
     const disks = this.getDisks();
 
     const badge = html`
+      ${isArrayDegraded
+        ? html`
+            <span class="badge badge-error">
+              ${iconTemplate(mdiAlertCircle, 13)}
+              <span>Array Degraded</span>
+            </span>
+          `
+        : nothing}
       <span class="badge ${badgeClass}">
         ${iconTemplate(badgeIcon, 13)}
         <span>${badgeText}</span>
@@ -402,6 +438,36 @@ export class UnraidStorageCard extends BaseUnraidCard {
             <div class="progress-fill" style="width: ${arrayPct}%;"></div>
           </div>
         </div>
+        ${isArrayDegraded
+          ? html`
+              <button
+                type="button"
+                data-health-alert="array_degraded"
+                class="interactive list-row"
+                style="width: 100%; text-align: left; background: color-mix(in srgb, var(--unraid-error) 10%, transparent); border: 1px solid color-mix(in srgb, var(--unraid-error) 25%, transparent);"
+                @click=${() => arrayDegraded && this.openMoreInfo(arrayDegraded.entity_id)}
+                title="Click to inspect array degradation details"
+              >
+                <div class="row-left">
+                  <div style="color: var(--unraid-error)">
+                    ${iconTemplate(mdiAlertCircle, 18)}
+                  </div>
+                  <div style="display: flex; flex-direction: column; min-width: 0;">
+                    <span style="font-weight: var(--ha-font-weight-bold, 700); font-size: var(--ha-font-size-s, 12px); color: var(--unraid-error);">
+                      Array Degraded
+                    </span>
+                    ${degradedDetailText
+                      ? html`
+                          <span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">
+                            ${degradedDetailText}
+                          </span>
+                        `
+                      : nothing}
+                  </div>
+                </div>
+              </button>
+            `
+          : nothing}
         <div class="list-row" style="background: color-mix(in srgb, var(--unraid-text) 5%, transparent);">
           <div class="row-left">
             <div style="color: ${rowColor}">

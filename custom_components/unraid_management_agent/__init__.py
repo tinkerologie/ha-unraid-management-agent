@@ -15,7 +15,13 @@ from homeassistant.const import (
     CONF_PORT,
     Platform,
 )
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
@@ -33,9 +39,14 @@ from homeassistant.util import slugify
 from .api import (
     UnraidAuthenticationError,
     UnraidClient,
+    UnraidConflictError,
     UnraidConnectionError,
+    UnraidForbiddenError,
+    UnraidInsufficientStorageError,
+    UnraidValidationError,
     UnraidWebSocketClient,
 )
+from .api.exceptions import redact_uma_tokens
 from .cleanup import async_cleanup_stale_entities, async_remove_empty_devices
 from .const import (
     CONF_ENABLE_WEBSOCKET,
@@ -64,14 +75,33 @@ from .frontend import async_register_frontend, async_unregister_frontend
 from .nic import async_remove_nic_devices
 from .presence import Presence, device_presence
 from .resource_icon import async_register_icon_view
-from .service_target import is_read_only, resolve_service_target
+from .service_target import (
+    insufficient_permissions_error,
+    is_read_only,
+    resolve_service_target,
+)
 from .vm_guest import VM_GUEST_KEY_PREFIX
 
 # Service field constants
 ATTR_CONTAINER_ID: Final = "container_id"
+ATTR_CONTAINERS: Final = "containers"
+ATTR_FORCE: Final = "force"
 ATTR_VM_ID: Final = "vm_id"
 ATTR_ENABLED: Final = "enabled"
+ATTR_WAIT_SECONDS: Final = "wait_seconds"
 ATTR_REMOVE_IMAGE: Final = "remove_image"
+ATTR_DESTINATION_DIR: Final = "destination_dir"
+ATTR_COMPRESSION_LEVEL: Final = "compression_level"
+ATTR_SUBJECT: Final = "subject"
+ATTR_MESSAGE: Final = "message"
+ATTR_IMPORTANCE: Final = "importance"
+ATTR_TITLE: Final = "title"
+ATTR_LINK: Final = "link"
+ATTR_IF_UNIQUE: Final = "if_unique"
+ATTR_NOTIFICATION_IDS: Final = "notification_ids"
+
+_NOTIFICATION_IMPORTANCES: Final = ("info", "normal", "warning", "alert")
+_MAX_NOTIFICATION_BATCH_SIZE: Final = 200
 
 # Service schemas
 SERVICE_CONTAINER_SCHEMA = probatio.Schema(
@@ -93,6 +123,19 @@ SERVICE_CONTAINER_AUTOSTART_SCHEMA = probatio.Schema(
         probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         probatio.Required(ATTR_CONTAINER_ID): cv.string,
         probatio.Required(ATTR_ENABLED): cv.boolean,
+        probatio.Optional(ATTR_WAIT_SECONDS): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=0, max=3600)
+        ),
+    }
+)
+
+SERVICE_CONTAINERS_UPDATE_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_CONTAINERS): probatio.All(
+            cv.ensure_list, [cv.string], probatio.Length(min=1, max=100)
+        ),
+        probatio.Optional(ATTR_FORCE, default=False): cv.boolean,
     }
 )
 
@@ -108,12 +151,51 @@ SERVICE_SERVER_SCHEMA = probatio.Schema(
     {probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string}
 )
 
+SERVICE_FLASH_BACKUP_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_DESTINATION_DIR): cv.string,
+        probatio.Optional(ATTR_COMPRESSION_LEVEL): probatio.All(
+            probatio.Coerce(int), probatio.Range(min=0, max=9)
+        ),
+    }
+)
+
+SERVICE_CREATE_NOTIFICATION_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_SUBJECT): cv.string,
+        probatio.Required(ATTR_MESSAGE): cv.string,
+        probatio.Optional(ATTR_IMPORTANCE, default="info"): probatio.In(
+            _NOTIFICATION_IMPORTANCES
+        ),
+        probatio.Optional(ATTR_TITLE): cv.string,
+        probatio.Optional(ATTR_LINK): cv.string,
+        probatio.Optional(ATTR_IF_UNIQUE, default=False): cv.boolean,
+    }
+)
+
+SERVICE_NOTIFICATIONS_BULK_OR_BATCH_SCHEMA = probatio.Schema(
+    {
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Optional(ATTR_IMPORTANCE): probatio.In(_NOTIFICATION_IMPORTANCES),
+        probatio.Optional(ATTR_NOTIFICATION_IDS): probatio.All(
+            cv.ensure_list, [cv.string]
+        ),
+    }
+)
+
 # Re-export for backwards compatibility and for tests to patch
 __all__ = [
+    "ATTR_COMPRESSION_LEVEL",
+    "ATTR_CONTAINERS",
     "ATTR_CONTAINER_ID",
+    "ATTR_DESTINATION_DIR",
     "ATTR_ENABLED",
+    "ATTR_FORCE",
     "ATTR_REMOVE_IMAGE",
     "ATTR_VM_ID",
+    "ATTR_WAIT_SECONDS",
     "UnraidClient",
     "UnraidConfigEntry",
     "UnraidDataUpdateCoordinator",
@@ -692,8 +774,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: UnraidConfigEntry) -> bo
     # registry entries keep their original entity_ids instead of creating _2 duplicates.
     await _async_migrate_legacy_entity_unique_ids(hass, entry, coordinator)
 
-    # Store runtime data using the new pattern
-    read_only = is_read_only(entry)
+    # Store runtime data using the new pattern. A read_only scoped API token
+    # suppresses control platforms at runtime without mutating the user option.
+    read_only = is_read_only(entry) or coordinator.is_token_read_only
     platforms = READ_ONLY_PLATFORMS if read_only else PLATFORMS
     entry.runtime_data = UnraidRuntimeData(
         coordinator=coordinator, client=client, platforms=platforms
@@ -838,11 +921,31 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         translation_key: str,
         *,
         placeholders: dict[str, str] | None = None,
-    ) -> None:
+    ) -> Any:
         """Execute a service action with standard error handling."""
         try:
-            await api_call()
+            result = await api_call()
             await coordinator.async_request_refresh()
+        except UnraidForbiddenError as err:
+            _LOGGER.warning(
+                "Service %s denied due to insufficient token permissions: %s",
+                translation_key,
+                err,
+            )
+            raise insufficient_permissions_error(
+                coordinator.config_entry.title
+            ) from err
+        except UnraidValidationError as err:
+            _LOGGER.warning(
+                "Service %s rejected by Unraid validation: %s",
+                translation_key,
+                err,
+            )
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_service_input",
+                translation_placeholders={"detail": str(err)},
+            ) from err
         except Exception as err:
             _LOGGER.error("Service %s failed: %s", translation_key, err)
             raise HomeAssistantError(
@@ -850,6 +953,8 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 translation_key=translation_key,
                 translation_placeholders=placeholders,
             ) from err
+        else:
+            return result
 
     # Service definitions: (service_name, api_method_name, translation_key, schema, id_attr, id_placeholder)
     container_services: list[tuple[str, str, str]] = [
@@ -970,8 +1075,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         coordinator = resolve_service_target(hass, call)
         container_id: str = call.data[ATTR_CONTAINER_ID]
         enabled: bool = call.data[ATTR_ENABLED]
+        wait_seconds: int | None = call.data.get(ATTR_WAIT_SECONDS)
 
         async def _api_call() -> Any:
+            if wait_seconds is not None:
+                return await coordinator.client.set_container_autostart(
+                    container_id, enabled=enabled, wait_seconds=wait_seconds
+                )
             return await coordinator.client.set_container_autostart(
                 container_id, enabled=enabled
             )
@@ -982,6 +1092,329 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             "container_set_autostart_failed",
             placeholders={"container_id": container_id},
         )
+
+    async def _handle_containers_update(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        containers: list[str] = list(call.data[ATTR_CONTAINERS])
+        force: bool = call.data[ATTR_FORCE]
+
+        async def _api_call() -> Any:
+            return await coordinator.client.update_containers(containers, force=force)
+
+        result = await _async_service_call(
+            coordinator,
+            _api_call,
+            "containers_update_failed",
+        )
+        succeeded = getattr(result, "succeeded", None)
+        failed = getattr(result, "failed", None)
+        skipped = getattr(result, "skipped", None)
+        raw_results = getattr(result, "results", None) or []
+        _LOGGER.info(
+            "Batch container update completed on %s: succeeded=%s failed=%s skipped=%s",
+            coordinator.config_entry.title,
+            succeeded,
+            failed,
+            skipped,
+        )
+        return {
+            "succeeded": succeeded,
+            "failed": failed,
+            "skipped": skipped,
+            "results": [
+                item.model_dump(exclude_none=True)
+                if hasattr(item, "model_dump")
+                else item
+                for item in raw_results
+            ],
+        }
+
+    async def _handle_plugins_update_all(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        try:
+            result = await coordinator.client.update_all_plugins()
+        except UnraidForbiddenError as err:
+            _LOGGER.warning(
+                "Service plugins_update_all denied due to insufficient token permissions: %s",
+                err,
+            )
+            raise insufficient_permissions_error(
+                coordinator.config_entry.title
+            ) from err
+        except UnraidConflictError as err:
+            _LOGGER.warning("Service plugins_update_all conflict: %s", err)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="plugins_update_all_conflict",
+            ) from err
+        except UnraidAuthenticationError as err:
+            _LOGGER.warning(
+                "Service plugins_update_all requires verified bearer token: %s", err
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="plugins_update_all_auth_required",
+            ) from err
+        except Exception as err:
+            _LOGGER.error("Service plugins_update_all failed: %s", err)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="plugins_update_all_failed",
+            ) from err
+
+        if result.started:
+            if result.operation is not None:
+                coordinator.record_plugin_operation(result.operation)
+                coordinator.async_update_listeners({"plugin_operation"})
+            operation_id = result.operation_id or (
+                result.operation.id if result.operation else None
+            )
+            return {
+                "status": "started",
+                "operation_id": operation_id,
+                "message": result.message or "Batch plugin update started",
+            }
+        return {
+            "status": "up_to_date",
+            "operation_id": None,
+            "message": result.message or "No eligible plugin updates available",
+        }
+
+    async def _handle_backup_flash_drive(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        destination_dir: str = call.data[ATTR_DESTINATION_DIR]
+        compression_level: int | None = call.data.get(ATTR_COMPRESSION_LEVEL)
+
+        try:
+            result = await coordinator.client.backup_flash_drive(
+                destination_dir,
+                compression_level=compression_level,
+            )
+            await coordinator.async_request_refresh()
+        except UnraidForbiddenError as err:
+            _LOGGER.warning(
+                "Flash drive backup denied on %s: %s",
+                coordinator.config_entry.title,
+                err,
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_forbidden",
+                translation_placeholders={"title": coordinator.config_entry.title},
+            ) from err
+        except UnraidConflictError as err:
+            _LOGGER.warning(
+                "Flash drive backup conflict on %s: %s",
+                coordinator.config_entry.title,
+                err,
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_conflict",
+                translation_placeholders={"title": coordinator.config_entry.title},
+            ) from err
+        except UnraidValidationError as err:
+            safe_dest = redact_uma_tokens(destination_dir)
+            _LOGGER.warning(
+                "Invalid flash drive backup destination %s: %s",
+                safe_dest,
+                err,
+            )
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_invalid_destination",
+                translation_placeholders={"destination_dir": safe_dest},
+            ) from err
+        except UnraidInsufficientStorageError as err:
+            safe_dest = redact_uma_tokens(destination_dir)
+            _LOGGER.warning(
+                "Insufficient storage for flash drive backup in %s: %s",
+                safe_dest,
+                err,
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_insufficient_storage",
+                translation_placeholders={"destination_dir": safe_dest},
+            ) from err
+        except Exception as err:
+            _LOGGER.error("Flash drive backup failed: %s", redact_uma_tokens(str(err)))
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="flash_backup_failed",
+            ) from err
+
+        if not call.return_response:
+            return None
+
+        response_data: dict[str, Any] = {
+            "filename": result.filename,
+            "path": result.path,
+            "size_bytes": result.size_bytes,
+            "sha256": result.sha256,
+            "duration_ms": result.duration_ms,
+        }
+        if result.timestamp is not None:
+            response_data["timestamp"] = result.timestamp
+        return response_data
+
+    def _validate_notification_ids(raw_ids: list[str]) -> list[str]:
+        """Validate batch notification IDs before calling the agent."""
+        if (
+            not raw_ids
+            or len(raw_ids) > _MAX_NOTIFICATION_BATCH_SIZE
+            or any(not item.strip() for item in raw_ids)
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_notification_ids",
+            )
+        return raw_ids
+
+    def _serialize_bulk_notification_response(result: Any) -> ServiceResponse:
+        """Convert NotificationBulkResponse (or mock/legacy response) to ServiceResponse."""
+        return {
+            "message": getattr(result, "message", None),
+            "affected_count": getattr(result, "affected_count", 0),
+            "skipped_count": getattr(result, "skipped_count", 0),
+        }
+
+    def _serialize_batch_notification_response(result: Any) -> ServiceResponse:
+        """Convert NotificationBatchResponse to ServiceResponse."""
+        items = getattr(result, "results", None) or []
+        return {
+            "succeeded": getattr(result, "succeeded", 0),
+            "failed": getattr(result, "failed", 0),
+            "skipped": getattr(result, "skipped", 0),
+            "results": [
+                {
+                    "id": getattr(item, "id", None),
+                    "status": getattr(item, "status", None),
+                    "message": getattr(item, "message", None),
+                }
+                for item in items
+            ],
+        }
+
+    async def _handle_create_notification(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        subject: str = call.data[ATTR_SUBJECT]
+        message: str = call.data[ATTR_MESSAGE]
+        importance: str = call.data[ATTR_IMPORTANCE]
+        title: str | None = call.data.get(ATTR_TITLE)
+        link: str | None = call.data.get(ATTR_LINK)
+        if_unique: bool = call.data[ATTR_IF_UNIQUE]
+
+        effective_title = title if title is not None else subject
+        if not subject.strip() or not effective_title.strip():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_notification_input",
+            )
+
+        async def _api_call() -> Any:
+            return await coordinator.client.create_notification(
+                subject=subject,
+                message=message,
+                importance=importance,
+                title=title,
+                link=link,
+                if_unique=if_unique,
+            )
+
+        result = await _async_service_call(
+            coordinator,
+            _api_call,
+            "create_notification_failed",
+        )
+        return {
+            "created": getattr(result, "created", True),
+            "deduplicated": getattr(result, "deduplicated", False),
+            "id": getattr(result, "id", None),
+            "existing_id": getattr(result, "existing_id", None),
+            "message": getattr(result, "message", None),
+        }
+
+    async def _handle_archive_notifications(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        importance: str | None = call.data.get(ATTR_IMPORTANCE)
+        notification_ids: list[str] | None = call.data.get(ATTR_NOTIFICATION_IDS)
+        if importance is not None and notification_ids is not None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="notification_filter_conflict",
+            )
+
+        if notification_ids is not None:
+            validated_ids = _validate_notification_ids(notification_ids)
+
+            async def _batch_call() -> Any:
+                return await coordinator.client.archive_notifications_batch(
+                    validated_ids
+                )
+
+            batch_result = await _async_service_call(
+                coordinator, _batch_call, "archive_notifications_failed"
+            )
+            return _serialize_batch_notification_response(batch_result)
+
+        async def _bulk_call() -> Any:
+            return await coordinator.client.archive_all_notifications(
+                importance=importance
+            )
+
+        bulk_result = await _async_service_call(
+            coordinator, _bulk_call, "archive_notifications_failed"
+        )
+        return _serialize_bulk_notification_response(bulk_result)
+
+    async def _handle_unarchive_notifications(call: ServiceCall) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+        importance: str | None = call.data.get(ATTR_IMPORTANCE)
+        notification_ids: list[str] | None = call.data.get(ATTR_NOTIFICATION_IDS)
+        if importance is not None and notification_ids is not None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="notification_filter_conflict",
+            )
+
+        if notification_ids is not None:
+            validated_ids = _validate_notification_ids(notification_ids)
+
+            async def _batch_call() -> Any:
+                return await coordinator.client.unarchive_notifications_batch(
+                    validated_ids
+                )
+
+            batch_result = await _async_service_call(
+                coordinator, _batch_call, "unarchive_notifications_failed"
+            )
+            return _serialize_batch_notification_response(batch_result)
+
+        async def _bulk_call() -> Any:
+            return await coordinator.client.unarchive_all_notifications(
+                importance=importance
+            )
+
+        bulk_result = await _async_service_call(
+            coordinator, _bulk_call, "unarchive_notifications_failed"
+        )
+        return _serialize_bulk_notification_response(bulk_result)
+
+    async def _handle_purge_archived_notifications(
+        call: ServiceCall,
+    ) -> ServiceResponse:
+        coordinator = resolve_service_target(hass, call)
+
+        async def _api_call() -> Any:
+            return await coordinator.client.purge_archived_notifications()
+
+        result = await _async_service_call(
+            coordinator,
+            _api_call,
+            "purge_archived_notifications_failed",
+        )
+        return _serialize_bulk_notification_response(result)
 
     hass.services.async_register(
         DOMAIN,
@@ -995,6 +1428,55 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         _handle_container_set_autostart,
         schema=SERVICE_CONTAINER_AUTOSTART_SCHEMA,
     )
+    hass.services.async_register(
+        DOMAIN,
+        "containers_update",
+        _handle_containers_update,
+        schema=SERVICE_CONTAINERS_UPDATE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "plugins_update_all",
+        _handle_plugins_update_all,
+        schema=SERVICE_SERVER_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "backup_flash_drive",
+        _handle_backup_flash_drive,
+        schema=SERVICE_FLASH_BACKUP_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "create_notification",
+        _handle_create_notification,
+        schema=SERVICE_CREATE_NOTIFICATION_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "archive_notifications",
+        _handle_archive_notifications,
+        schema=SERVICE_NOTIFICATIONS_BULK_OR_BATCH_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "unarchive_notifications",
+        _handle_unarchive_notifications,
+        schema=SERVICE_NOTIFICATIONS_BULK_OR_BATCH_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "purge_archived_notifications",
+        _handle_purge_archived_notifications,
+        schema=SERVICE_SERVER_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
-    total = len(container_services) + len(vm_services) + len(no_arg_services) + 2
+    total = len(container_services) + len(vm_services) + len(no_arg_services) + 9
     _LOGGER.info("Registered %d services for Unraid Management Agent", total)

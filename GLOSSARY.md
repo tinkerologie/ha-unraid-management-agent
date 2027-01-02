@@ -83,6 +83,10 @@ _Avoid_: A general Unraid health alert or notification.
 The integration option that retains monitoring while suppressing its server control capabilities.
 _Avoid_: The Management Agent's MCP read-only mode, server authentication policy.
 
+**Scoped API token**:
+A Management Agent bearer token (`uma_*`) assigned a least-privilege RBAC role (`read_only`, domain-scoped `operator`, or `admin`), inspected via `/api/v1/auth/me`.
+_Avoid_: Legacy global `API_TOKEN`, integration read-only mode option.
+
 ### Storage and resource readings
 
 **Array**:
@@ -96,6 +100,10 @@ _Avoid_: Array, cache when no particular pool is meant.
 **Pool-only server**:
 An Unraid server explicitly reporting no array data disks and no parity disks.
 _Avoid_: A server whose array data is temporarily unavailable.
+
+**Internal boot**:
+An Unraid 7.3+ configuration where Unraid boots from an internal non-USB drive or ZFS boot pool rather than a USB flash drive.
+_Avoid_: Flash drive backup, array disk.
 
 **User share**:
 A named Unraid view of files stored on its assigned pool or array storage.
@@ -117,9 +125,13 @@ _Avoid_: Private share, access-control setting.
 **FUSE fallback**:
 The condition in which an exclusive-eligible user share uses the FUSE user-share layer instead of direct pool access.
 
+**Assignable disk**:
+An unassigned physical drive reported natively by Unraid's `devs.ini` (`/api/v1/disks/assignable`) as eligible for array or pool slot assignment, independent of the Unassigned Devices plugin.
+_Avoid_: Unassigned device (which requires the Unassigned Devices plugin), array disk.
+
 **Unassigned device**:
 A locally attached storage device managed outside the array and named pools through Unassigned Devices.
-_Avoid_: Array disk, remote share.
+_Avoid_: Array disk, remote share, native assignable disk when Unassigned Devices is not involved.
 
 **Remote share**:
 A network filesystem mounted on the Unraid server through Unassigned Devices.
@@ -131,3 +143,7 @@ Measurements taken inside a configured virtual machine, distinct from the host's
 **Update availability**:
 The presence of a newer version of a monitored component; availability does not imply that this integration can install it.
 _Avoid_: An installable update when the component is display-only.
+
+**Protected plugin**:
+A core Unraid plugin (`unRAIDServer`, `unRAIDServer-`, `dynamix`) or the Management Agent itself (`unraid-management-agent`), matched case-insensitively with or without a `.plg` suffix, whose updates and removal are kept out of the integration and delegated to Unraid's native Plugin Manager.
+_Avoid_: Third-party user plugin, Unraid OS update.

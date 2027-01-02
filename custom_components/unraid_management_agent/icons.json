@@ -28,6 +28,25 @@
       "cpu_frequency": {
         "default": "mdi:sine-wave"
       },
+      "cpu_iowait": {
+        "default": "mdi:cpu-64-bit"
+      },
+      "cpu_steal": {
+        "default": "mdi:cpu-64-bit"
+      },
+      "cpu_package_power": {
+        "default": "mdi:flash"
+      },
+      "cpu_package_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "boot_device": {
+        "default": "mdi:usb-flash-drive",
+        "state": {
+          "internal": "mdi:harddisk",
+          "usb": "mdi:usb-flash-drive"
+        }
+      },
       "uptime": {
         "default": "mdi:clock-outline"
       },
@@ -42,6 +61,9 @@
       },
       "array_usage": {
         "default": "mdi:harddisk"
+      },
+      "assignable_disks": {
+        "default": "mdi:harddisk-plus"
       },
       "parity_progress": {
         "default": "mdi:sync"
@@ -467,6 +489,27 @@
           "off": "mdi:shield-check"
         }
       },
+      "array_degraded": {
+        "default": "mdi:harddisk",
+        "state": {
+          "on": "mdi:harddisk-remove",
+          "off": "mdi:harddisk"
+        }
+      },
+      "safe_mode": {
+        "default": "mdi:shield-check",
+        "state": {
+          "on": "mdi:shield-alert",
+          "off": "mdi:shield-check"
+        }
+      },
+      "config_problem": {
+        "default": "mdi:cog",
+        "state": {
+          "on": "mdi:alert-circle",
+          "off": "mdi:cog"
+        }
+      },
       "ups_connected": {
         "default": "mdi:battery",
         "state": {
@@ -527,6 +570,9 @@
         "default": "mdi:update"
       },
       "flash_healthy": {
+        "default": "mdi:usb-flash-drive"
+      },
+      "boot_flash_internal_setup": {
         "default": "mdi:usb-flash-drive"
       },
       "mover_running": {
@@ -592,6 +638,18 @@
         "default": "mdi:folder-alert",
         "state": {
           "off": "mdi:folder-check"
+        }
+      },
+      "container_tailscale_attention": {
+        "default": "mdi:vpn",
+        "state": {
+          "on": "mdi:alert-circle"
+        }
+      },
+      "container_device_tailscale_attention": {
+        "default": "mdi:vpn",
+        "state": {
+          "on": "mdi:alert-circle"
         }
       }
     },
@@ -745,6 +803,7 @@
     "container_resume": "mdi:play",
     "container_remove": "mdi:delete",
     "container_set_autostart": "mdi:rocket-launch",
+    "containers_update": "mdi:update",
     "vm_start": "mdi:play",
     "vm_stop": "mdi:stop",
     "vm_restart": "mdi:restart",
@@ -759,6 +818,12 @@
     "parity_check_start": "mdi:play-circle",
     "parity_check_stop": "mdi:stop-circle",
     "parity_check_pause": "mdi:pause-circle",
-    "parity_check_resume": "mdi:play-circle"
+    "parity_check_resume": "mdi:play-circle",
+    "plugins_update_all": "mdi:puzzle-plus",
+    "backup_flash_drive": "mdi:usb-flash-drive",
+    "create_notification": "mdi:bell-plus",
+    "archive_notifications": "mdi:archive-arrow-down",
+    "unarchive_notifications": "mdi:archive-arrow-up",
+    "purge_archived_notifications": "mdi:delete-sweep"
   }
 }

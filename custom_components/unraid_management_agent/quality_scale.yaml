@@ -26,7 +26,12 @@ rules:
     comment: API client is vendored under custom_components/unraid_management_agent/api
   docs-actions:
     status: done
-    comment: README documents all integration services with grouped examples
+    comment: >
+      README documents all integration services with grouped examples, including
+      selective container updates (containers_update), batch plugin updates
+      (plugins_update_all), flash drive backup (backup_flash_drive), and
+      notification lifecycle actions (create_notification, archive_notifications,
+      unarchive_notifications, purge_archived_notifications)
   docs-conditions:
     status: exempt
     comment: Integration does not implement automation conditions
@@ -92,9 +97,13 @@ rules:
   reauthentication-flow:
     status: done
     comment: >
-      Optional agent API token (bearer auth). A rejected token (HTTP 401) raises
-      ConfigEntryAuthFailed from setup and the coordinator, which starts the
-      reauth flow (async_step_reauth / reauth_confirm) to enter the current token.
+      Optional agent API token (bearer auth, including scoped RBAC tokens
+      inspected via /api/v1/auth/me). A rejected or revoked token (HTTP 401 on
+      REST or WebSocket handshake/close) raises ConfigEntryAuthFailed from setup
+      and the coordinator, which starts the reauth flow (async_step_reauth /
+      reauth_confirm). HTTP 403 Forbidden raises a translated insufficient
+      permissions error without triggering reauth, and read_only tokens suppress
+      control platforms at runtime without mutating stored options.
   test-coverage:
     status: done
     comment: >
@@ -109,7 +118,12 @@ rules:
     comment: All entities grouped under single Unraid device with proper DeviceInfo
   diagnostics:
     status: done
-    comment: diagnostics.py with redacted config, coordinator data, and ISSUE_KEYS_TO_REDACT for repair issues
+    comment: >
+      diagnostics.py redacts config, coordinator data (including recursive uma_*
+      token scrubbing, container Tailscale IPs/routes/DNS/exit-node IDs, boot
+      candidate drive IDs, and assignable disk IDs), exposes safe /auth/me
+      principal metadata (role/domains/legacy without secrets), and defines
+      ISSUE_KEYS_TO_REDACT for repair issues
   discovery:
     status: done
     comment: >
@@ -146,13 +160,14 @@ rules:
     status: done
     comment: >
       Remote share and unassigned device binary/switch entities, hwmon
-      temperature sensors, system service running binary sensors, plugin
-      and container update entities, agent alert rule binary sensors, and
-      storage controller and enclosure devices (storage.py) and their
-      throughput sensors (from the agent's second collection cycle) are added
-      dynamically via coordinator listener when data arrives after initial setup;
-      the alert event and firing alerts sensor are added once the agent first
-      reports alert status
+      temperature sensors, per-CPU-package power and temperature sensors,
+      per-container Tailscale attention binary sensors, system service running
+      binary sensors, plugin and container update entities, agent alert rule
+      binary sensors, and storage controller and enclosure devices (storage.py)
+      and their throughput sensors (from the agent's second collection cycle)
+      are added dynamically via coordinator listener when data arrives after
+      initial setup; the alert event and firing alerts sensor are added once the
+      agent first reports alert status
   entity-category:
     status: done
     comment: EntityCategory.DIAGNOSTIC used for appropriate sensors
@@ -162,12 +177,14 @@ rules:
   entity-disabled-by-default:
     status: done
     comment: >
-      User scripts, per-channel hwmon temperature sensors, per-pool ZFS
-      error/fragmentation sensors, network service running binary sensors,
-      system service running binary sensors other than Docker and Libvirt,
-      and storage topology per-element readings (temperature, fan, voltage,
-      current) and per-slot link rate and error sensors are disabled by
-      default with _attr_entity_registry_enabled_default.
+      User scripts, CPU I/O wait and steal diagnostic sensors, per-CPU-package
+      power and temperature sensors, per-channel hwmon temperature sensors,
+      per-pool ZFS error/fragmentation sensors, network service running binary
+      sensors, system service running binary sensors other than Docker and
+      Libvirt, and storage topology per-element readings (temperature, fan,
+      voltage, current) and per-slot link rate and error sensors are disabled by
+      default with _attr_entity_registry_enabled_default /
+      entity_registry_enabled_default.
   entity-translations:
     status: done
     comment: Entity translations defined in strings.json entity section

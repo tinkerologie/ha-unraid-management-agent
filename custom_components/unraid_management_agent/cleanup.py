@@ -168,6 +168,8 @@ def _build_valid_dynamic_entity_keys(
         safe_slug = slugify(name)
         keys.add(switch_key)  # switch: "container_{slug}_{hash}"
         keys.add(f"{switch_key}_autostart")  # switch: autostart
+        if getattr(container, "tailscale_enabled", False) is True:
+            keys.add(f"{switch_key}_tailscale_attention")  # binary_sensor: tailscale
         keys.add(f"container_{safe_slug}_restart")  # button
         keys.add(f"container_{safe_sensor}_cpu")  # sensor
         keys.add(f"container_{safe_sensor}_memory")  # sensor

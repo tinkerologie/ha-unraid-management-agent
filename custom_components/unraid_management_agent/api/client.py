@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote, urljoin
 
@@ -13,10 +14,13 @@ from .exceptions import (
     UnraidConflictError,
     UnraidConnectionError,
     UnraidDynamicCollectionModeError,
+    UnraidForbiddenError,
+    UnraidInsufficientStorageError,
     UnraidNotFoundError,
     UnraidRateLimitError,
     UnraidTimeoutError,
     UnraidValidationError,
+    redact_uma_tokens,
 )
 from .icons import (
     INVALID_ICON,
@@ -30,7 +34,12 @@ from .models import (
     AlertRule,
     AlertsStatusResponse,
     AlertStatus,
+    ArraySlotAssignmentResponse,
+    ArraySlotAssignRequest,
+    ArraySlotUnassignRequest,
     ArrayStatus,
+    AssignableDiskList,
+    AuthMeResponse,
     BaseboardInfo,
     BIOSInfo,
     CollectorInfo,
@@ -38,18 +47,24 @@ from .models import (
     ContainerBulkUpdateResult,
     ContainerInfo,
     ContainerLogs,
+    ContainerNetworkAttachResult,
     ContainerSizeInfo,
     ContainerUpdateInfo,
     ContainerUpdateResult,
     ContainerUpdatesResult,
     CPUCacheInfo,
     CPUHardwareInfo,
+    CreateTokenResponse,
     DiagnosticsSelfTestResponse,
     DiskInfo,
     DiskSettings,
+    DockerAutostartEntry,
+    DockerAutostartOrderResult,
+    DockerNetworkList,
     DockerPortConflict,
     DockerSettings,
     FanControlStatus,
+    FlashBackupResponse,
     FlashDriveInfo,
     GPUInfo,
     HardwareFullInfo,
@@ -72,34 +87,50 @@ from .models import (
     NetworkServicesStatus,
     NICList,
     Notification,
+    NotificationBatchResponse,
+    NotificationBulkResponse,
+    NotificationCreateResponse,
     NotificationOverview,
     NotificationsResponse,
     NUTInfo,
     ParityHistory,
     ParitySchedule,
+    PCIDeviceList,
     PluginList,
+    PluginOperation,
+    PluginOperationAccepted,
+    PluginOperationList,
     PluginUpdatesResult,
     ProcessList,
     RegistrationInfo,
     RemoteSharesResponse,
     ResourceIcon,
+    RevokeTokenResponse,
     ServiceStatus,
     ShareConfig,
     ShareInfo,
+    SSHSettings,
     StorageTopology,
+    SystemBootInfo,
     SystemInfo,
     SystemServiceList,
     SystemSettings,
+    SystemTimeSettings,
+    TimezoneList,
+    TokenListResponse,
     UnassignedDevicesResponse,
     UnassignedInfo,
     UpdateStatus,
+    UPSConfig,
     UPSInfo,
+    USBDeviceList,
     UserScript,
     UserScriptExecuteResponse,
     VMGuestInfo,
     VMInfo,
     VMSettings,
     VMSnapshotList,
+    WarningsAndAlertsResponse,
     ZFSArcStats,
     ZFSDataset,
     ZFSPool,
@@ -110,6 +141,7 @@ if TYPE_CHECKING:
     import aiohttp
 
 _LOGGER = logging.getLogger(__name__)
+_ARRAY_SLOT_PATTERN: Final = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # Rate-limit retry configuration
 _MAX_RETRIES: int = 3
@@ -118,7 +150,20 @@ _DEFAULT_CONCURRENCY: int = 10  # max simultaneous API requests
 # Container updates download images before returning;
 # the agent allows a container update up to 10 minutes.
 _UPDATE_TIMEOUT: float = 1200.0  # seconds
+# Flash drive backups archive /boot and compute SHA-256 on USB storage.
+_FLASH_BACKUP_TIMEOUT: float = 300.0  # seconds
 _ICON_CHUNK_BYTES: Final = 64 * 1024
+_TOKEN_ID_RE: Final = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class _UnsetType:
+    """Sentinel type indicating an omitted tri-state update parameter."""
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+UNSET: Final[_UnsetType] = _UnsetType()
 
 
 def _unquote_etag(value: str | None) -> str | None:
@@ -126,6 +171,20 @@ def _unquote_etag(value: str | None) -> str | None:
     if not value:
         return None
     return valid_icon_hash(value.strip().removeprefix("W/").strip('"'))
+
+
+def _safe_path_segment(value: str, label: str) -> str:
+    """Validate and URL-encode a single API path segment."""
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or value.strip() in {".", ".."}
+        or any(
+            ch in "/\\?#" or ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in value
+        )
+    ):
+        raise UnraidValidationError(f"Invalid {label}: {value!r}")
+    return quote(value, safe="")
 
 
 class UnraidClient:
@@ -288,7 +347,7 @@ class UnraidClient:
                         timeout=request_timeout,
                     ) as response:
                         # Handle successful responses
-                        if response.status == 200:
+                        if response.status in (200, 201, 202):
                             return await response.json()
 
                         # Handle 429 rate limit - retry with backoff
@@ -323,17 +382,29 @@ class UnraidClient:
                             # Handle other error responses
                             try:
                                 error_data = await response.json()
-                                error_message = error_data.get(
-                                    "message", "Unknown error"
-                                )
-                                error_code = error_data.get(
-                                    "error_code", "UNKNOWN_ERROR"
-                                )
+                                if isinstance(error_data, dict):
+                                    error_message = (
+                                        error_data.get("message")
+                                        or error_data.get("error")
+                                        or "Unknown error"
+                                    )
+                                    error_code = (
+                                        error_data.get("error_code")
+                                        or error_data.get("code")
+                                        or "UNKNOWN_ERROR"
+                                    )
+                                else:
+                                    error_message = (
+                                        str(error_data) or f"HTTP {response.status}"
+                                    )
+                                    error_code = "UNKNOWN_ERROR"
                             except (ValueError, aiohttp.ContentTypeError):  # fmt: skip
                                 error_message = (
                                     await response.text() or f"HTTP {response.status}"
                                 )
                                 error_code = "UNKNOWN_ERROR"
+
+                            error_message = redact_uma_tokens(str(error_message))
 
                             # Raise specific exceptions based on status code
                             if response.status == 401:
@@ -341,6 +412,12 @@ class UnraidClient:
                                     error_message,
                                     error_code=error_code,
                                     status_code=response.status,
+                                )
+                            if response.status == 403:
+                                raise UnraidForbiddenError(
+                                    error_message,
+                                    error_code=error_code,
+                                    status_code=403,
                                 )
                             if response.status == 404:
                                 raise UnraidNotFoundError(
@@ -360,6 +437,12 @@ class UnraidClient:
                                     error_code=error_code,
                                     status_code=400,
                                 )
+                            if response.status == 507:
+                                raise UnraidInsufficientStorageError(
+                                    error_message,
+                                    error_code=error_code,
+                                    status_code=507,
+                                )
                             raise UnraidAPIError(
                                 error_message,
                                 error_code=error_code,
@@ -368,7 +451,9 @@ class UnraidClient:
 
                 except aiohttp.ClientError as e:
                     raise UnraidConnectionError(
-                        f"Unable to connect to Unraid API at {url}: {e!s}"
+                        redact_uma_tokens(
+                            f"Unable to connect to Unraid API at {url}: {e!s}"
+                        )
                     ) from e
                 except TimeoutError as e:
                     raise UnraidTimeoutError(f"Request to {url} timed out") from e
@@ -415,7 +500,21 @@ class UnraidClient:
                             msg, status_code=response.status
                         )
 
-                    error_message = await response.text() or f"HTTP {response.status}"
+                    error_message = redact_uma_tokens(
+                        await response.text() or f"HTTP {response.status}"
+                    )
+                    if response.status == 403:
+                        raise UnraidForbiddenError(
+                            error_message,
+                            error_code="REQUEST_FAILED",
+                            status_code=403,
+                        )
+                    if response.status == 507:
+                        raise UnraidInsufficientStorageError(
+                            error_message,
+                            error_code="REQUEST_FAILED",
+                            status_code=507,
+                        )
                     raise UnraidAPIError(
                         error_message,
                         error_code="REQUEST_FAILED",
@@ -584,6 +683,17 @@ class UnraidClient:
         data = await self._request("GET", "/system")
         return SystemInfo.model_validate(data)
 
+    async def get_system_boot(self) -> SystemBootInfo:
+        """
+        Get current boot device details and Unraid 7.3+ internal boot eligibility.
+
+        Returns:
+            System boot and internal-boot eligibility information
+
+        """
+        data = await self._request("GET", "/system/boot")
+        return SystemBootInfo.model_validate(data)
+
     async def reboot_system(self) -> ActionResponse:
         """
         Initiate a system reboot.
@@ -632,6 +742,36 @@ class UnraidClient:
         """
         data = await self._request("GET", "/system/flash")
         return FlashDriveInfo.model_validate(data)
+
+    async def backup_flash_drive(
+        self,
+        destination_dir: str,
+        compression_level: int | None = None,
+    ) -> FlashBackupResponse:
+        """
+        Create a ZIP backup archive of the Unraid USB flash drive (/boot).
+
+        Saves the archive atomically inside a validated directory under /mnt/
+        on the Unraid server and returns archive metadata including SHA-256.
+
+        Args:
+            destination_dir: Existing server directory under /mnt/.
+            compression_level: Optional ZIP compression level (0-9).
+
+        Returns:
+            Saved flash backup archive metadata.
+
+        """
+        payload: dict[str, Any] = {"destination_dir": destination_dir}
+        if compression_level is not None:
+            payload["compression_level"] = compression_level
+        data = await self._request(
+            "POST",
+            "/system/flash/backup",
+            json=payload,
+            timeout_seconds=max(float(self.timeout), _FLASH_BACKUP_TIMEOUT),
+        )
+        return FlashBackupResponse.model_validate(data)
 
     # Array endpoints
 
@@ -755,6 +895,98 @@ class UnraidClient:
         data = await self._request("GET", "/array/parity-check/schedule")
         return ParitySchedule.model_validate(data)
 
+    async def assign_array_slot(
+        self,
+        slot: str,
+        disk_id: str,
+        *,
+        force: bool = False,
+        allow_parity: bool = False,
+    ) -> ArraySlotAssignmentResponse:
+        """
+        Assign a physical drive from live devs.ini to a stopped-array slot.
+
+        Client-only helper (not exposed as a Home Assistant entity or service).
+        Requires a verified bearer API token on the Management Agent.
+
+        Args:
+            slot: Canonical Unraid array slot name (e.g., ``disk1``, ``parity``).
+            disk_id: Assignable disk ID from ``GET /api/v1/disks/assignable``.
+            force: Allow replacing an already-occupied array slot.
+            allow_parity: Explicit opt-in required for parity/parity2 slots.
+
+        Returns:
+            Verified slot assignment response.
+
+        Raises:
+            ValueError: If ``slot`` or ``disk_id`` is invalid.
+            UnraidForbiddenError: If bearer authentication is missing or read-only.
+            UnraidConflictError: If array is started, slot occupied without force,
+                or parity slot modified without allow_parity.
+
+        """
+        if not isinstance(slot, str) or not _ARRAY_SLOT_PATTERN.fullmatch(slot):
+            msg = f"Invalid array slot name: {slot!r}"
+            raise ValueError(msg)
+        if not isinstance(disk_id, str) or not disk_id.strip():
+            msg = "Array slot assignment requires a non-empty disk_id"
+            raise ValueError(msg)
+
+        payload = ArraySlotAssignRequest(
+            disk_id=disk_id,
+            force=force,
+            allow_parity=allow_parity,
+        ).model_dump(exclude_defaults=True)
+        data = await self._request(
+            "PUT",
+            f"/array/slots/{quote(slot, safe='')}",
+            json=payload,
+        )
+        return ArraySlotAssignmentResponse.model_validate(data)
+
+    async def unassign_array_slot(
+        self,
+        slot: str,
+        *,
+        allow_parity: bool = False,
+    ) -> ArraySlotAssignmentResponse:
+        """
+        Clear a canonical stopped-array slot via emhttpd.
+
+        Client-only helper (not exposed as a Home Assistant entity or service).
+        Requires a verified bearer API token on the Management Agent.
+
+        Args:
+            slot: Canonical Unraid array slot name (e.g., ``disk2``, ``parity2``).
+            allow_parity: Explicit opt-in required for parity/parity2 slots.
+
+        Returns:
+            Verified cleared slot response.
+
+        Raises:
+            ValueError: If ``slot`` is invalid.
+            UnraidForbiddenError: If bearer authentication is missing or read-only.
+            UnraidConflictError: If array is started or parity slot cleared without
+                allow_parity.
+
+        """
+        if not isinstance(slot, str) or not _ARRAY_SLOT_PATTERN.fullmatch(slot):
+            msg = f"Invalid array slot name: {slot!r}"
+            raise ValueError(msg)
+
+        payload = (
+            ArraySlotUnassignRequest(allow_parity=allow_parity).model_dump(
+                exclude_defaults=True
+            )
+            or None
+        )
+        data = await self._request(
+            "DELETE",
+            f"/array/slots/{quote(slot, safe='')}",
+            json=payload,
+        )
+        return ArraySlotAssignmentResponse.model_validate(data)
+
     # Disk endpoints
 
     async def list_disks(self) -> list[DiskInfo]:
@@ -767,6 +999,24 @@ class UnraidClient:
         """
         data = await self._request("GET", "/disks")
         return [DiskInfo.model_validate(d) for d in data]
+
+    async def list_assignable_disks(self) -> AssignableDiskList:
+        """
+        List unassigned physical drives reported by Unraid's native devs.ini.
+
+        Works without the Unassigned Devices plugin and enriches entries with
+        zero-spin-up kernel metadata from lsblk.
+
+        Returns:
+            Assignable disk list envelope
+
+        Raises:
+            UnraidNotFoundError: On older agents lacking /disks/assignable (404)
+            UnraidAPIError: When devs.ini cannot be read (503) or on server errors
+
+        """
+        data = await self._request("GET", "/disks/assignable")
+        return AssignableDiskList.model_validate(data)
 
     async def get_disk(self, disk_id: str) -> DiskInfo:
         """
@@ -966,31 +1216,134 @@ class UnraidClient:
         )
         return ActionResponse.model_validate(data)
 
+    async def list_docker_networks(self) -> DockerNetworkList:
+        """
+        List Docker networks and their connected container membership.
+
+        Returns:
+            Docker network inventory
+
+        """
+        data = await self._request("GET", "/docker/networks")
+        return DockerNetworkList.model_validate(data)
+
     async def set_container_autostart(
         self,
         container_id: str,
         enabled: bool,
         *,
+        wait_seconds: int | None = None,
         confirm: bool = True,
     ) -> ActionResponse:
         """
-        Enable or disable container autostart.
+        Enable or disable container autostart with optional post-start wait delay.
 
         Args:
             container_id: Container identifier
             enabled: True to enable autostart, False to disable
-            confirm: Confirmation flag required by the API
+            wait_seconds: Optional post-start wait delay in seconds (0..3600).
+                When omitted, an existing wait delay is preserved; 0 clears it.
+            confirm: Deprecated unused flag retained for backward compatibility.
 
         Returns:
             Success response
 
         """
+        safe_container_id = _safe_path_segment(container_id, "container_id")
+        payload: dict[str, Any] = {"enabled": enabled}
+        if wait_seconds is not None:
+            if (
+                isinstance(wait_seconds, bool)
+                or wait_seconds < 0
+                or wait_seconds > 3600
+            ):
+                raise UnraidValidationError(
+                    f"wait_seconds must be between 0 and 3600, got {wait_seconds}"
+                )
+            payload["wait_seconds"] = wait_seconds
         data = await self._request(
             "POST",
-            f"/docker/{container_id}/autostart",
-            json={"enabled": enabled, "confirm": confirm},
+            f"/docker/{safe_container_id}/autostart",
+            json=payload,
         )
         return ActionResponse.model_validate(data)
+
+    async def set_docker_autostart_order(
+        self,
+        containers: list[DockerAutostartEntry | dict[str, Any]],
+    ) -> DockerAutostartOrderResult:
+        """
+        Replace Docker autostart ordering and optional per-container wait delays.
+
+        Args:
+            containers: Ordered list of container autostart entries.
+
+        Returns:
+            Applied autostart order result
+
+        """
+        serialized: list[dict[str, Any]] = []
+        for entry in containers:
+            item = (
+                entry.model_dump(exclude_none=True)
+                if isinstance(entry, DockerAutostartEntry)
+                else dict(entry)
+            )
+            wait = item.get("wait_seconds")
+            if wait is not None and (isinstance(wait, bool) or wait < 0 or wait > 3600):
+                raise UnraidValidationError(
+                    f"wait_seconds must be between 0 and 3600, got {wait}"
+                )
+            serialized.append(item)
+
+        data = await self._request(
+            "PUT",
+            "/docker/autostart",
+            json={"containers": serialized},
+        )
+        inner = (
+            data["data"]
+            if isinstance(data, dict) and isinstance(data.get("data"), dict)
+            else data
+        )
+        return DockerAutostartOrderResult.model_validate(inner)
+
+    async def attach_container_network(
+        self,
+        container_id: str,
+        network: str,
+        *,
+        gw_priority: int | None = None,
+        confirm: bool = True,
+    ) -> ContainerNetworkAttachResult:
+        """
+        Attach a Docker container to an existing Docker network.
+
+        Args:
+            container_id: Container ID or name
+            network: Target Docker network name or ID
+            gw_priority: Optional gateway priority (nonzero requires Engine API >= 1.48)
+            confirm: Explicit confirmation flag required by the API
+
+        Returns:
+            Verified network attachment result
+
+        """
+        safe_container_id = _safe_path_segment(container_id, "container_id")
+        payload: dict[str, Any] = {"network": network, "confirm": confirm}
+        if gw_priority is not None:
+            payload["gw_priority"] = gw_priority
+        data = await self._request(
+            "POST",
+            f"/docker/{safe_container_id}/networks/attach",
+            json=payload,
+        )
+        inner = (
+            data["data"]
+            if isinstance(data, dict) and isinstance(data.get("data"), dict)
+            else data
+        )
+        return ContainerNetworkAttachResult.model_validate(inner)
 
     # VM endpoints
 
@@ -1312,6 +1665,32 @@ class UnraidClient:
         data = await self._request("GET", "/hardware/full")
         return HardwareFullInfo.model_validate(data)
 
+    async def list_pci_devices(self, vfio_only: bool = False) -> PCIDeviceList:
+        """
+        List host PCI devices from sysfs with IOMMU and VFIO status.
+
+        Args:
+            vfio_only: When True, return only VFIO-bound or VFIO-configured devices.
+
+        Returns:
+            Host PCI device list
+
+        """
+        params = {"vfio_only": "true"} if vfio_only else None
+        data = await self._request("GET", "/hardware/pci", params=params)
+        return PCIDeviceList.model_validate(data)
+
+    async def list_usb_devices(self) -> USBDeviceList:
+        """
+        List attached host USB devices from sysfs (without serial numbers).
+
+        Returns:
+            Host USB device list
+
+        """
+        data = await self._request("GET", "/hardware/usb")
+        return USBDeviceList.model_validate(data)
+
     async def list_gpus(self) -> list[GPUInfo]:
         """
         List all GPUs.
@@ -1445,15 +1824,21 @@ class UnraidClient:
 
     # Notification endpoints
 
-    async def list_notifications(self) -> NotificationsResponse:
+    async def list_notifications(
+        self, importance: str | None = None
+    ) -> NotificationsResponse:
         """
-        List all notifications.
+        List all notifications, optionally filtered by importance.
+
+        Args:
+            importance: Optional importance filter (alert, warning, info, normal)
 
         Returns:
             Notifications response
 
         """
-        data = await self._request("GET", "/notifications")
+        params = {"importance": importance} if importance is not None else None
+        data = await self._request("GET", "/notifications", params=params)
         return NotificationsResponse.model_validate(data)
 
     async def list_unread_notifications(self) -> NotificationsResponse:
@@ -1489,6 +1874,25 @@ class UnraidClient:
         data = await self._request("GET", "/notifications/overview")
         return NotificationOverview.model_validate(data)
 
+    async def get_warnings_and_alerts(
+        self, limit: int | None = None
+    ) -> WarningsAndAlertsResponse:
+        """
+        Get deduplicated unread warnings and alerts ordered newest-first.
+
+        Args:
+            limit: Optional maximum notifications to return (1-200)
+
+        Returns:
+            Deduplicated unread warnings and alerts response
+
+        """
+        params = {"limit": limit} if limit is not None else None
+        data = await self._request(
+            "GET", "/notifications/warnings-and-alerts", params=params
+        )
+        return WarningsAndAlertsResponse.model_validate(data)
+
     async def get_notification(self, notification_id: str) -> Notification:
         """
         Get a specific notification.
@@ -1509,27 +1913,49 @@ class UnraidClient:
     async def create_notification(
         self,
         subject: str,
-        message: str,
-        importance: str = "normal",
-    ) -> Notification:
+        message: str = "",
+        importance: str = "info",
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        link: str | None = None,
+        if_unique: bool = False,
+    ) -> NotificationCreateResponse:
         """
-        Create a new notification.
+        Create a new notification, optionally deduplicating against unread copies.
 
         Args:
             subject: Notification subject
-            message: Notification message
-            importance: Importance level (normal, alert, warning)
+            message: Notification description/body (used when description is omitted)
+            importance: Importance level (info, normal, warning, alert)
+            title: Notification title/event header (defaults to subject)
+            description: Notification description (overrides message when provided)
+            link: Optional Unraid web UI link path
+            if_unique: Suppress duplicate creation when an equivalent unread exists
 
         Returns:
-            Created notification
+            Notification creation result (201 Created, 200 deduplicated, or legacy)
 
         """
+        effective_title = title if title is not None else subject
+        effective_description = description if description is not None else message
+        payload: dict[str, Any] = {
+            "title": effective_title,
+            "subject": subject,
+            "description": effective_description,
+            "importance": importance,
+        }
+        if link:
+            payload["link"] = link
+        if if_unique:
+            payload["if_unique"] = True
+
         data = await self._request(
             "POST",
             "/notifications",
-            data={"subject": subject, "message": message, "importance": importance},
+            data=payload,
         )
-        return Notification.model_validate(data)
+        return NotificationCreateResponse.model_validate(data)
 
     async def delete_notification(
         self, notification_id: str, archived: bool = False
@@ -1581,16 +2007,88 @@ class UnraidClient:
         )
         return ActionResponse.model_validate(data)
 
-    async def archive_all_notifications(self) -> ActionResponse:
+    async def archive_all_notifications(
+        self, importance: str | None = None
+    ) -> NotificationBulkResponse:
         """
-        Archive all unread notifications.
+        Archive all unread notifications, optionally filtered by importance.
+
+        Args:
+            importance: Optional importance filter (alert, warning, info, normal)
 
         Returns:
-            Success response
+            Bulk notification operation result
 
         """
-        data = await self._request("POST", "/notifications/archive/all")
-        return ActionResponse.model_validate(data)
+        params = {"importance": importance} if importance is not None else None
+        data = await self._request("POST", "/notifications/archive/all", params=params)
+        return NotificationBulkResponse.model_validate(data)
+
+    async def unarchive_all_notifications(
+        self, importance: str | None = None
+    ) -> NotificationBulkResponse:
+        """
+        Unarchive all archived notifications, optionally filtered by importance.
+
+        Args:
+            importance: Optional importance filter (alert, warning, info, normal)
+
+        Returns:
+            Bulk notification operation result including skipped_count
+
+        """
+        params = {"importance": importance} if importance is not None else None
+        data = await self._request(
+            "POST", "/notifications/unarchive/all", params=params
+        )
+        return NotificationBulkResponse.model_validate(data)
+
+    async def archive_notifications_batch(
+        self, ids: list[str]
+    ) -> NotificationBatchResponse:
+        """
+        Archive a batch of notification IDs continue-on-error.
+
+        Args:
+            ids: List of notification IDs to archive (1-200 items)
+
+        Returns:
+            Batch notification operation result with per-ID outcomes
+
+        """
+        data = await self._request(
+            "POST", "/notifications/archive/batch", data={"ids": ids}
+        )
+        return NotificationBatchResponse.model_validate(data)
+
+    async def unarchive_notifications_batch(
+        self, ids: list[str]
+    ) -> NotificationBatchResponse:
+        """
+        Unarchive a batch of notification IDs continue-on-error.
+
+        Args:
+            ids: List of notification IDs to unarchive (1-200 items)
+
+        Returns:
+            Batch notification operation result with per-ID outcomes
+
+        """
+        data = await self._request(
+            "POST", "/notifications/unarchive/batch", data={"ids": ids}
+        )
+        return NotificationBatchResponse.model_validate(data)
+
+    async def purge_archived_notifications(self) -> NotificationBulkResponse:
+        """
+        Delete all archived notification files while preserving unread notifications.
+
+        Returns:
+            Bulk notification operation result
+
+        """
+        data = await self._request("DELETE", "/notifications/archive")
+        return NotificationBulkResponse.model_validate(data)
 
     # Unassigned devices endpoints
 
@@ -1857,6 +2355,7 @@ class UnraidClient:
         script_name: str,
         background: bool = False,
         wait: bool = True,
+        args: list[str] | None = None,
     ) -> UserScriptExecuteResponse:
         """
         Execute a user script.
@@ -1865,15 +2364,19 @@ class UnraidClient:
             script_name: Name of the script to execute
             background: Run in background (default: False)
             wait: Wait for completion (default: True)
+            args: Optional positional command-line arguments
 
         Returns:
             Execution response
 
         """
+        payload: dict[str, Any] = {"background": background, "wait": wait}
+        if args is not None:
+            payload["args"] = args
         data = await self._request(
             "POST",
             f"/user-scripts/{script_name}/execute",
-            data={"background": background, "wait": wait},
+            data=payload,
         )
         return UserScriptExecuteResponse.model_validate(data)
 
@@ -2101,6 +2604,11 @@ class UnraidClient:
         tail: int | None = None,
         since: str | None = None,
         timestamps: bool = False,
+        *,
+        until: str | None = None,
+        contains: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
     ) -> ContainerLogs:
         """
         Get logs from a Docker container.
@@ -2110,11 +2618,16 @@ class UnraidClient:
             tail: Number of lines from the end
             since: Only logs since this timestamp (RFC3339)
             timestamps: Include timestamps in log output
+            until: Only logs up to this timestamp (RFC3339)
+            contains: Case-sensitive substring filter
+            limit: Maximum number of lines to return in a forward window
+            cursor: Opaque pagination cursor returned in next_cursor
 
         Returns:
             Container log output
 
         """
+        safe_container_id = _safe_path_segment(container_id, "container_id")
         params: dict[str, Any] = {}
         if tail is not None:
             params["tail"] = tail
@@ -2122,8 +2635,20 @@ class UnraidClient:
             params["since"] = since
         if timestamps:
             params["timestamps"] = True
+        if until is not None:
+            params["until"] = until
+        if contains is not None:
+            params["contains"] = contains
+        if limit is not None:
+            if isinstance(limit, bool) or limit <= 0:
+                raise UnraidValidationError(
+                    f"limit must be a positive integer, got {limit}"
+                )
+            params["limit"] = limit
+        if cursor is not None:
+            params["cursor"] = cursor
         data = await self._request(
-            "GET", f"/docker/{container_id}/logs", params=params or None
+            "GET", f"/docker/{safe_container_id}/logs", params=params or None
         )
         return ContainerLogs.model_validate(data)
 
@@ -2183,6 +2708,38 @@ class UnraidClient:
             "POST", f"/docker/{container_id}/update", timeout_seconds=_UPDATE_TIMEOUT
         )
         return ContainerUpdateResult.model_validate(data)
+
+    async def update_containers(
+        self,
+        containers: list[str],
+        *,
+        force: bool = False,
+    ) -> ContainerBulkUpdateResult:
+        """
+        Update a selected subset of Docker containers sequentially.
+
+        Args:
+            containers: Ordered list of 1..100 container IDs or names to update
+            force: Recreate containers even if their image did not change
+
+        Returns:
+            Selective batch update results with succeeded/failed/skipped counts
+
+        """
+        if not containers or len(containers) > 100:
+            raise UnraidValidationError(
+                f"containers must contain between 1 and 100 entries, got {len(containers)}"
+            )
+        payload: dict[str, Any] = {"containers": list(containers)}
+        if force:
+            payload["force"] = True
+        data = await self._request(
+            "POST",
+            "/docker/update",
+            json=payload,
+            timeout_seconds=_UPDATE_TIMEOUT,
+        )
+        return ContainerBulkUpdateResult.model_validate(data)
 
     async def update_all_containers(self) -> ContainerBulkUpdateResult:
         """
@@ -2281,6 +2838,13 @@ class UnraidClient:
         self,
         sort_by: str | None = None,
         limit: int | None = None,
+        *,
+        name: str | None = None,
+        command: str | None = None,
+        pid: int | None = None,
+        user: str | None = None,
+        offset: int | None = None,
+        compact: bool | None = None,
     ) -> ProcessList:
         """
         List running processes on the Unraid server.
@@ -2288,9 +2852,15 @@ class UnraidClient:
         Args:
             sort_by: Sort field (e.g., "cpu", "memory")
             limit: Maximum number of processes to return
+            name: Optional process name filter
+            command: Optional command substring filter
+            pid: Optional exact process ID filter
+            user: Optional username filter
+            offset: Optional pagination offset
+            compact: Optional compact field projection toggle
 
         Returns:
-            List of running processes with resource usage
+            List of running processes with resource usage and pagination metadata
 
         """
         params: dict[str, Any] = {}
@@ -2298,6 +2868,18 @@ class UnraidClient:
             params["sort_by"] = sort_by
         if limit is not None:
             params["limit"] = limit
+        if name is not None:
+            params["name"] = name
+        if command is not None:
+            params["command"] = command
+        if pid is not None:
+            params["pid"] = pid
+        if user is not None:
+            params["user"] = user
+        if offset is not None:
+            params["offset"] = offset
+        if compact is not None:
+            params["compact"] = "true" if compact else "false"
         data = await self._request("GET", "/processes", params=params or None)
         return ProcessList.model_validate(data)
 
@@ -2342,6 +2924,87 @@ class UnraidClient:
         data = await self._request("GET", "/plugins/check-updates")
         return PluginUpdatesResult.model_validate(data)
 
+    async def update_plugin(
+        self, name: str, force: bool = False
+    ) -> PluginOperationAccepted:
+        """
+        Start an asynchronous update for an installed non-protected plugin.
+
+        Args:
+            name: Plugin manifest name, .plg filename, or stem.
+            force: Override validation_failed status when supported.
+
+        Returns:
+            Accepted async plugin operation metadata (HTTP 202).
+
+        """
+        safe_name = _safe_path_segment(name, "plugin name")
+        payload = {"force": True} if force else None
+        data = await self._request(
+            "POST",
+            f"/plugins/{safe_name}/update",
+            json=payload,
+        )
+        return PluginOperationAccepted.model_validate(data)
+
+    async def update_all_plugins(self) -> PluginOperationAccepted:
+        """
+        Start a sequential asynchronous update of all eligible plugins.
+
+        Returns 202 Accepted (``started == True``) when a batch operation begins,
+        or 200 OK (``started == False``) when zero plugins are eligible.
+        """
+        data = await self._request("POST", "/plugins/update-all")
+        return PluginOperationAccepted.model_validate(data)
+
+    async def install_plugin(
+        self, url: str, forced: bool = False
+    ) -> PluginOperationAccepted:
+        """
+        Start an asynchronous installation of an Unraid .plg plugin from URL.
+
+        Client-only method; intentionally not exposed as a Home Assistant service.
+        """
+        data = await self._request(
+            "POST",
+            "/plugins/install",
+            json={"url": url, "forced": forced},
+        )
+        return PluginOperationAccepted.model_validate(data)
+
+    async def remove_plugin(self, name: str) -> PluginOperationAccepted:
+        """
+        Start an asynchronous removal of an installed non-protected plugin.
+
+        Client-only method; intentionally not exposed as a Home Assistant service.
+        """
+        safe_name = _safe_path_segment(name, "plugin name")
+        data = await self._request("DELETE", f"/plugins/{safe_name}")
+        return PluginOperationAccepted.model_validate(data)
+
+    async def list_plugin_operations(self) -> PluginOperationList:
+        """List active and recently completed plugin lifecycle operations."""
+        data = await self._request("GET", "/plugins/operations")
+        return PluginOperationList.model_validate(data)
+
+    async def get_plugin_operation(self, operation_id: str) -> PluginOperation:
+        """Get status, bounded output, and results for one plugin operation."""
+        safe_operation_id = _safe_path_segment(operation_id, "operation_id")
+        data = await self._request("GET", f"/plugins/operations/{safe_operation_id}")
+        return PluginOperation.model_validate(data)
+
+    async def cancel_plugin_operation(self, operation_id: str) -> PluginOperation:
+        """
+        Cancel a running plugin lifecycle operation.
+
+        Client-only method; intentionally not exposed as a Home Assistant service.
+        """
+        safe_operation_id = _safe_path_segment(operation_id, "operation_id")
+        data = await self._request(
+            "POST", f"/plugins/operations/{safe_operation_id}/cancel"
+        )
+        return PluginOperation.model_validate(data)
+
     # MQTT endpoints (Issue #44)
 
     async def get_mqtt_status(self) -> MQTTStatus:
@@ -2369,8 +3032,9 @@ class UnraidClient:
     async def publish_mqtt_message(
         self,
         topic: str,
-        payload: str,
-        retained: bool = False,
+        payload: Any,
+        retained: bool | None = None,
+        qos: int | None = None,
     ) -> MQTTPublishResponse:
         """
         Publish a message to an MQTT topic.
@@ -2378,16 +3042,28 @@ class UnraidClient:
         Args:
             topic: MQTT topic to publish to
             payload: Message payload
-            retained: Whether the message should be retained by the broker
+            retained: Whether the message should be retained (omitted uses agent default)
+            qos: Optional MQTT QoS level (0, 1, or 2; omitted uses agent default)
 
         Returns:
             Publish result
 
+        Raises:
+            ValueError: If qos is outside 0..2.
+
         """
+        if qos is not None and (isinstance(qos, bool) or qos < 0 or qos > 2):
+            msg = "qos must be 0, 1, or 2"
+            raise ValueError(msg)
+        body: dict[str, Any] = {"topic": topic, "payload": payload}
+        if retained is not None:
+            body["retained"] = retained
+        if qos is not None:
+            body["qos"] = qos
         data = await self._request(
             "POST",
             "/mqtt/publish",
-            data={"topic": topic, "payload": payload, "retained": retained},
+            data=body,
         )
         return MQTTPublishResponse.model_validate(data)
 
@@ -2756,3 +3432,165 @@ class UnraidClient:
         """
         data = await self._request("PUT", "/fans/config", json=config)
         return ActionResponse.model_validate(data)
+
+    async def get_auth_me(self) -> AuthMeResponse:
+        """
+        Get the effective authorization principal for the current API token.
+
+        Returns:
+            AuthMeResponse describing role, optional operator domains, and legacy flag.
+
+        Raises:
+            UnraidAuthenticationError: If the API token is rejected or missing (401)
+            UnraidNotFoundError: On older Management Agent versions without /auth/me (404)
+            UnraidConnectionError: If unable to connect to the API
+
+        """
+        data = await self._request("GET", "/auth/me")
+        return AuthMeResponse.model_validate(data)
+
+    # Persistent host settings endpoints (Issue #371)
+
+    async def get_system_time(self) -> SystemTimeSettings:
+        """Get current system time, timezone, and NTP configuration."""
+        data = await self._request("GET", "/settings/time")
+        return SystemTimeSettings.model_validate(data)
+
+    async def update_system_time(
+        self,
+        *,
+        time_zone: str | None = None,
+        use_ntp: bool | None = None,
+        ntp_servers: list[str] | None = None,
+        manual_date_time: str | None = None,
+    ) -> SystemTimeSettings:
+        """Apply a partial persistent update to system time and NTP configuration."""
+        payload: dict[str, Any] = {}
+        if time_zone is not None:
+            payload["time_zone"] = time_zone
+        if use_ntp is not None:
+            payload["use_ntp"] = use_ntp
+        if ntp_servers is not None:
+            payload["ntp_servers"] = ntp_servers
+        if manual_date_time is not None:
+            payload["manual_date_time"] = manual_date_time
+        data = await self._request("PUT", "/settings/time", json=payload)
+        return SystemTimeSettings.model_validate(data)
+
+    async def list_timezones(self) -> TimezoneList:
+        """List selectable Unraid timezones from timezones.key."""
+        data = await self._request("GET", "/settings/timezones")
+        return TimezoneList.model_validate(data)
+
+    async def get_ssh_settings(self) -> SSHSettings:
+        """Get persistent SSH configuration and live sshd daemon status."""
+        data = await self._request("GET", "/settings/ssh")
+        return SSHSettings.model_validate(data)
+
+    async def update_ssh_settings(
+        self,
+        *,
+        enabled: bool | None = None,
+        port: int | None = None,
+    ) -> SSHSettings:
+        """Apply a partial persistent update to SSH configuration."""
+        payload: dict[str, Any] = {}
+        if enabled is not None:
+            payload["enabled"] = enabled
+        if port is not None:
+            payload["port"] = port
+        data = await self._request("PUT", "/settings/ssh", json=payload)
+        return SSHSettings.model_validate(data)
+
+    async def get_ups_config(self) -> UPSConfig:
+        """Get built-in Unraid apcupsd UPS configuration and live daemon status."""
+        data = await self._request("GET", "/settings/ups")
+        return UPSConfig.model_validate(data)
+
+    async def update_ups_config(
+        self,
+        *,
+        enabled: bool | None = None,
+        ups_cable: str | None = None,
+        custom_ups_cable: str | None = None,
+        ups_type: str | None = None,
+        device: str | None = None,
+        override_ups_capacity: int | _UnsetType | None = UNSET,
+        battery_level: int | None = None,
+        minutes: int | None = None,
+        timeout: int | None = None,
+        kill_ups: bool | None = None,
+    ) -> UPSConfig:
+        """
+        Apply a partial persistent update to built-in apcupsd UPS configuration.
+
+        ``override_ups_capacity`` is tri-state:
+        - Omitted / ``UNSET``: preserve existing override value.
+        - ``int``: set manual nominal UPS capacity override in watts.
+        - ``None``: send explicit JSON ``null`` to clear the override.
+        """
+        payload: dict[str, Any] = {}
+        if enabled is not None:
+            payload["enabled"] = enabled
+        if ups_cable is not None:
+            payload["ups_cable"] = ups_cable
+        if custom_ups_cable is not None:
+            payload["custom_ups_cable"] = custom_ups_cable
+        if ups_type is not None:
+            payload["ups_type"] = ups_type
+        if device is not None:
+            payload["device"] = device
+        if override_ups_capacity is not UNSET:
+            payload["override_ups_capacity"] = override_ups_capacity
+        if battery_level is not None:
+            payload["battery_level"] = battery_level
+        if minutes is not None:
+            payload["minutes"] = minutes
+        if timeout is not None:
+            payload["timeout"] = timeout
+        if kill_ups is not None:
+            payload["kill_ups"] = kill_ups
+        data = await self._request("PUT", "/settings/ups", json=payload)
+        return UPSConfig.model_validate(data)
+
+    # Managed API token CRUD endpoints (Issue #371 — client-only)
+
+    async def list_auth_tokens(self) -> TokenListResponse:
+        """List metadata for all managed API tokens (requires admin bearer token)."""
+        data = await self._request("GET", "/auth/tokens")
+        return TokenListResponse.model_validate(data)
+
+    async def create_auth_token(
+        self,
+        name: str,
+        role: str,
+        *,
+        domains: list[str] | None = None,
+        expires_at: str | None = None,
+    ) -> CreateTokenResponse:
+        """Create a scoped managed API token (returns one-time plaintext secret)."""
+        payload: dict[str, Any] = {"name": name, "role": role}
+        if domains is not None:
+            payload["domains"] = domains
+        if expires_at is not None:
+            payload["expires_at"] = expires_at
+        data = await self._request("POST", "/auth/tokens", json=payload)
+        return CreateTokenResponse.model_validate(data)
+
+    async def revoke_auth_token(self, token_id: str) -> RevokeTokenResponse:
+        """
+        Revoke a managed API token by ID.
+
+        Raises:
+            ValueError: If token_id fails format validation.
+            UnraidForbiddenError: If caller lacks admin bearer credentials (403).
+            UnraidNotFoundError: If token_id is unknown (404).
+            UnraidConflictError: If revoking the last active admin token without
+                legacy API_TOKEN configured (409).
+
+        """
+        if not _TOKEN_ID_RE.fullmatch(token_id):
+            msg = "token_id must be 1-64 alphanumeric, underscore, or hyphen characters"
+            raise ValueError(msg)
+        data = await self._request("DELETE", f"/auth/tokens/{quote(token_id, safe='')}")
+        return RevokeTokenResponse.model_validate(data)

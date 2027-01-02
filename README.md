@@ -193,22 +193,22 @@ The separate Unraid integration uses its own card types.
 
 The hardware, plugins, and collectors on your server determine which entities are available.
 
-| Area                                 | Data and controls                                                                                                                           |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| System                               | CPU and memory use, system load, uptime, boot time, and temperatures.                                                                       |
-| Array and parity                     | Array status, capacity, parity progress, schedule, history, and sync errors.                                                                |
-| Boot flash drive                     | Drive status, used space, and free space.                                                                                                   |
-| Docker                               | Container status, autostart, restart, CPU use, memory use, transfer rates, and image updates.                                               |
-| Virtual machines                     | VM status, power, pause, restart, CPU allocation, memory allocation, and transfer rates.                                                    |
-| ZFS                                  | Pool status, fragmentation, scrub progress, errors, damaged file paths, and adaptive replacement cache (ARC) data.                          |
-| Updates                              | Installed and available versions for Unraid OS and plugins. Install OS and plugin updates in Unraid.                                        |
-| Alerts                               | Rule state, severity, firing count, and `firing` and `resolved` events.                                                                     |
-| GPUs                                 | GPU use, video memory, temperature, and clock speed.                                                                                        |
-| Power                                | Uninterruptible power supply (UPS) charge, load, runtime, and power. Compatible agents report data for each Network UPS Tools (NUT) device. |
-| Fans                                 | Speed in revolutions per minute. The integration adds PWM control entities when you enable fan controls.                                    |
-| Network                              | Interface status, IP addresses, link speed, maximum transmission unit (MTU), and transfer rates.                                            |
-| Services                             | Binary sensors for network and system services, such as SMB, NFS, Docker, and libvirt.                                                      |
-| Remote shares and unassigned devices | Mount state, mount switches, and capacity.                                                                                                  |
+| Area                                 | Data and controls                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| System                               | CPU and memory use, system load, uptime, boot time, and temperatures.                                                                                                                                                                                                                                                          |
+| Array and parity                     | Array status, capacity, parity progress, schedule, history, and sync errors.                                                                                                                                                                                                                                                   |
+| Boot flash drive                     | Drive status, used space, and free space.                                                                                                                                                                                                                                                                                      |
+| Docker                               | Container status, autostart, restart, CPU use, memory use, transfer rates, and image updates.                                                                                                                                                                                                                                  |
+| Virtual machines                     | VM status, power, pause, restart, CPU allocation, memory allocation, and transfer rates.                                                                                                                                                                                                                                       |
+| ZFS                                  | Pool status, fragmentation, scrub progress, errors, damaged file paths, and adaptive replacement cache (ARC) data.                                                                                                                                                                                                             |
+| Updates                              | Installed and available versions for Unraid OS and plugins. Non-protected plugins can be updated from Home Assistant when an admin bearer token is configured and read-only mode is off; Unraid OS and protected plugins (`unRAIDServer`, `dynamix`, `unraid-management-agent`) remain display only and are updated in Unraid. |
+| Alerts                               | Rule state, severity, firing count, and `firing` and `resolved` events.                                                                                                                                                                                                                                                        |
+| GPUs                                 | GPU use, video memory, temperature, and clock speed.                                                                                                                                                                                                                                                                           |
+| Power                                | Uninterruptible power supply (UPS) charge, load, runtime, and power. Compatible agents report data for each Network UPS Tools (NUT) device.                                                                                                                                                                                    |
+| Fans                                 | Speed in revolutions per minute. The integration adds PWM control entities when you enable fan controls.                                                                                                                                                                                                                       |
+| Network                              | Interface status, IP addresses, link speed, maximum transmission unit (MTU), and transfer rates.                                                                                                                                                                                                                               |
+| Services                             | Binary sensors for network and system services, such as SMB, NFS, Docker, and libvirt.                                                                                                                                                                                                                                         |
+| Remote shares and unassigned devices | Mount state, mount switches, and capacity.                                                                                                                                                                                                                                                                                     |
 
 When container update checks are on, use the container's update entity to install an available image.
 Docker and VM entities use the `<server> Docker` and `<server> VMs` devices for data that applies to each service.
@@ -250,6 +250,9 @@ Update those automations to specify a server before a future release requires it
 - `unraid_management_agent.container_restart` — Restart a container.
 - `unraid_management_agent.container_pause` — Pause a container.
 - `unraid_management_agent.container_resume` — Resume a paused container.
+- `unraid_management_agent.container_remove` — Remove a container (optional `remove_image`).
+- `unraid_management_agent.container_set_autostart` — Enable or disable container autostart (optional `wait_seconds`, 0–3600).
+- `unraid_management_agent.containers_update` — Selectively update 1 to 100 containers (`containers`, optional `force`; supports optional response data).
 
 ```yaml
 action: unraid_management_agent.container_restart
@@ -285,6 +288,28 @@ data:
 
 The **Start Array** and **Stop Array** buttons are off by default. To use the buttons, enable them in the entity settings.
 If the server has no Unraid array disks, Home Assistant does not create parity entities. Parity actions then give an error.
+
+### Plugin actions
+
+- `unraid_management_agent.plugins_update_all` — Start an asynchronous batch update for all eligible non-protected Unraid plugins (protected plugins are skipped automatically; requires a verified admin bearer token and supports optional response data).
+
+### System maintenance actions
+
+- `unraid_management_agent.backup_flash_drive` — Create a ZIP backup archive of the Unraid USB flash drive (`/boot`) in a validated `/mnt/` directory (`destination_dir`, optional `compression_level` `0`–`9`; requires a verified bearer token and supports optional response data).
+
+```yaml
+action: unraid_management_agent.backup_flash_drive
+data:
+  destination_dir: "/mnt/user/backups/flash"
+  compression_level: 6
+```
+
+### Notification actions
+
+- `unraid_management_agent.create_notification` — Create a system notification (`subject`, `message`, optional `importance`, `title`, `link`, and `if_unique` deduplication; supports optional response data).
+- `unraid_management_agent.archive_notifications` — Archive unread notifications in bulk (optionally filtered by `importance`) or by specific `notification_ids` (1–200, mutually exclusive with `importance`; supports optional response data).
+- `unraid_management_agent.unarchive_notifications` — Restore archived notifications in bulk (optionally filtered by `importance`) or by specific `notification_ids` (1–200, mutually exclusive with `importance`; supports optional response data).
+- `unraid_management_agent.purge_archived_notifications` — Permanently delete all archived notifications while keeping unread notifications (supports optional response data).
 
 See the [action reference](custom_components/unraid_management_agent/services.yaml) for the full list and input fields.
 

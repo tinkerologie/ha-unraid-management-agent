@@ -40,6 +40,7 @@ class EventType(StrEnum):
     ARRAY_STATUS_UPDATE = "array_status_update"
     DISK_LIST_UPDATE = "disk_list_update"
     CONTAINER_LIST_UPDATE = "container_list_update"
+    DOCKER_NETWORKS_UPDATE = "docker_networks_update"
     VM_LIST_UPDATE = "vm_list_update"
     VM_GUEST_UPDATE = "vm_guest_update"
     NETWORK_LIST_UPDATE = "network_list_update"
@@ -57,6 +58,8 @@ class EventType(StrEnum):
     NOTIFICATIONS_RESPONSE = "notifications_response"
     FAN_CONTROL_UPDATE = "fan_control_update"
     SOURCE_STATUS_CHANGED = "source_status_changed"
+    PLUGIN_OPERATION_UPDATE = "plugin_operation_update"
+    PLUGIN_UPDATES_UPDATE = "plugin_updates_update"
 
 
 class ArrayState(StrEnum):

@@ -140,6 +140,21 @@
       "cpu_frequency": {
         "name": "CPU Frequency"
       },
+      "cpu_iowait": {
+        "name": "CPU IOWait"
+      },
+      "cpu_steal": {
+        "name": "CPU Steal"
+      },
+      "cpu_package_power": {
+        "name": "CPU Package {package_id} Power"
+      },
+      "cpu_package_temperature": {
+        "name": "CPU Package {package_id} Temperature"
+      },
+      "boot_device": {
+        "name": "Boot Device"
+      },
       "swap_usage": {
         "name": "Swap Usage"
       },
@@ -157,6 +172,9 @@
       },
       "array_usage": {
         "name": "Array Usage"
+      },
+      "assignable_disks": {
+        "name": "Assignable Disks"
       },
       "parity_progress": {
         "name": "Parity Check Progress"
@@ -603,6 +621,15 @@
       "parity_valid": {
         "name": "Parity Valid"
       },
+      "array_degraded": {
+        "name": "Array Degraded"
+      },
+      "safe_mode": {
+        "name": "Safe Mode"
+      },
+      "config_problem": {
+        "name": "Configuration Problem"
+      },
       "ups_connected": {
         "name": "UPS Connected"
       },
@@ -623,6 +650,9 @@
       },
       "flash_healthy": {
         "name": "Flash Healthy"
+      },
+      "boot_flash_internal_setup": {
+        "name": "Boot Flash Internal Setup"
       },
       "mover_running": {
         "name": "Mover Running"
@@ -647,6 +677,12 @@
       },
       "container_updates_available": {
         "name": "Container Updates Available"
+      },
+      "container_tailscale_attention": {
+        "name": "Container {name} Tailscale Attention"
+      },
+      "container_device_tailscale_attention": {
+        "name": "Tailscale Attention"
       },
       "storage_status": {
         "name": "Status"
@@ -873,6 +909,9 @@
     "container_set_autostart_failed": {
       "message": "Failed to update autostart for container {container_id}"
     },
+    "containers_update_failed": {
+      "message": "Failed to update selected Docker containers"
+    },
     "vm_start_failed": {
       "message": "Failed to start VM {vm_id}"
     },
@@ -987,11 +1026,77 @@
     "auth_failed": {
       "message": "The Unraid Management Agent rejected the API token. Re-authenticate the integration with the agent's current token."
     },
+    "insufficient_permissions": {
+      "message": "The API token configured for {title} does not have permission to perform this action."
+    },
     "container_update_failed": {
       "message": "Failed to update container {name}"
     },
+    "plugin_protected": {
+      "message": "{name} is a protected plugin and must be updated through Unraid's native Plugin Manager."
+    },
+    "plugin_update_failed": {
+      "message": "Failed to update plugin {name}"
+    },
+    "plugin_update_cancelled": {
+      "message": "Plugin update for {name} was cancelled"
+    },
+    "plugin_update_conflict": {
+      "message": "Cannot update plugin {name} because another plugin operation is already in progress or the update is blocked"
+    },
+    "plugin_update_timeout": {
+      "message": "Timed out waiting for plugin update {name} to complete"
+    },
+    "plugins_update_all_failed": {
+      "message": "Failed to start batch plugin update"
+    },
+    "plugins_update_all_conflict": {
+      "message": "Cannot start batch plugin update because another plugin operation is already in progress"
+    },
+    "plugins_update_all_auth_required": {
+      "message": "Updating plugins requires a verified admin bearer API token configured on the Management Agent"
+    },
     "config_entry_not_found": {
       "message": "Configured Unraid server {config_entry_id} was not found."
+    },
+    "flash_backup_forbidden": {
+      "message": "Flash drive backup on {title} was denied. A verified admin API token is required and the Management Agent must not be in read-only mode."
+    },
+    "flash_backup_conflict": {
+      "message": "A flash drive backup is already in progress on {title}. Wait for it to finish before starting another backup."
+    },
+    "flash_backup_invalid_destination": {
+      "message": "Invalid flash drive backup destination {destination_dir}. Choose an existing directory under /mnt/ without path traversal segments."
+    },
+    "flash_backup_insufficient_storage": {
+      "message": "Insufficient free storage space in {destination_dir} for a flash drive backup. Free up space or choose another destination under /mnt/."
+    },
+    "flash_backup_failed": {
+      "message": "Failed to create flash drive backup."
+    },
+    "create_notification_failed": {
+      "message": "Failed to create notification"
+    },
+    "archive_notifications_failed": {
+      "message": "Failed to archive notifications"
+    },
+    "unarchive_notifications_failed": {
+      "message": "Failed to unarchive notifications"
+    },
+    "purge_archived_notifications_failed": {
+      "message": "Failed to purge archived notifications"
+    },
+    "invalid_notification_input": {
+      "message": "Notification subject and title cannot be empty."
+    },
+    "invalid_notification_ids": {
+      "message": "Provide between 1 and 200 non-empty notification IDs."
+    },
+    "notification_filter_conflict": {
+      "message": "Specify either importance or notification_ids, not both."
+    },
+    "invalid_service_input": {
+      "message": "The Unraid server rejected the action input: {detail}"
     }
   },
   "services": {
@@ -1094,6 +1199,28 @@
         "enabled": {
           "name": "Enabled",
           "description": "Whether container autostart should be enabled"
+        },
+        "wait_seconds": {
+          "name": "Wait Seconds",
+          "description": "Optional post-start wait delay in seconds (0 to 3600). Omit to preserve any existing wait delay; pass 0 to clear it."
+        },
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        }
+      }
+    },
+    "containers_update": {
+      "name": "Update Containers",
+      "description": "Selectively update a list of Docker containers",
+      "fields": {
+        "containers": {
+          "name": "Containers",
+          "description": "Ordered list of 1 to 100 container IDs or names to update"
+        },
+        "force": {
+          "name": "Force Recreate",
+          "description": "Recreate each requested container even if its image did not change"
         },
         "config_entry_id": {
           "name": "Unraid server",
@@ -1276,6 +1403,114 @@
     "parity_check_resume": {
       "name": "Resume Parity Check",
       "description": "Resume a paused parity check",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        }
+      }
+    },
+    "plugins_update_all": {
+      "name": "Update All Plugins",
+      "description": "Start an asynchronous batch update for all eligible Unraid plugins (protected plugins are skipped automatically)",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        }
+      }
+    },
+    "backup_flash_drive": {
+      "name": "Backup Flash Drive",
+      "description": "Create a ZIP backup archive of the Unraid USB flash drive (/boot) on server storage",
+      "fields": {
+        "destination_dir": {
+          "name": "Destination directory",
+          "description": "Existing directory under /mnt/ on the Unraid server where the backup archive will be saved"
+        },
+        "compression_level": {
+          "name": "Compression level",
+          "description": "Optional ZIP compression level (0 for store only, 1-9 for deflate; defaults to 6)"
+        },
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        }
+      }
+    },
+    "create_notification": {
+      "name": "Create Notification",
+      "description": "Create a system notification on the Unraid server, optionally suppressing duplicates",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        },
+        "subject": {
+          "name": "Subject",
+          "description": "Notification subject line"
+        },
+        "message": {
+          "name": "Message",
+          "description": "Notification description/body text"
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Notification severity level"
+        },
+        "title": {
+          "name": "Title",
+          "description": "Optional notification title/event header (defaults to subject)"
+        },
+        "link": {
+          "name": "Link",
+          "description": "Optional Unraid web UI path to open from the notification"
+        },
+        "if_unique": {
+          "name": "Deduplicate (If Unique)",
+          "description": "Suppress creating a duplicate if an identical unread notification already exists"
+        }
+      }
+    },
+    "archive_notifications": {
+      "name": "Archive Notifications",
+      "description": "Archive unread notifications in bulk (optionally filtered by importance) or by specific IDs",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Optional severity filter (mutually exclusive with notification_ids)"
+        },
+        "notification_ids": {
+          "name": "Notification IDs",
+          "description": "Specific unread notification IDs to archive (1-200, mutually exclusive with importance)"
+        }
+      }
+    },
+    "unarchive_notifications": {
+      "name": "Unarchive Notifications",
+      "description": "Restore archived notifications in bulk (optionally filtered by importance) or by specific IDs",
+      "fields": {
+        "config_entry_id": {
+          "name": "Unraid server",
+          "description": "The configured Unraid server to control."
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Optional severity filter (mutually exclusive with notification_ids)"
+        },
+        "notification_ids": {
+          "name": "Notification IDs",
+          "description": "Specific archived notification IDs to restore (1-200, mutually exclusive with importance)"
+        }
+      }
+    },
+    "purge_archived_notifications": {
+      "name": "Purge Archived Notifications",
+      "description": "Permanently delete all archived notifications while keeping unread notifications",
       "fields": {
         "config_entry_id": {
           "name": "Unraid server",

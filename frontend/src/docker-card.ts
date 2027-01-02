@@ -29,6 +29,43 @@ interface ContainerItem {
   memoryUsage?: string;
   hasUpdate?: boolean;
   updateEntityId?: string;
+  tailscaleEnabled?: boolean;
+  tailscaleOnline?: boolean;
+  tailscaleAttention?: boolean;
+  tailscaleAttentionLabel?: string;
+  isOrphaned?: boolean;
+  healthStatus?: string;
+  autoStartOrder?: number;
+  autoStartWait?: number;
+}
+
+function positiveInt(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.trunc(value);
+  }
+  return undefined;
+}
+
+function extractHealthStatus(raw: unknown): string | undefined {
+  if (typeof raw === "string") {
+    const normalized = raw.trim().toLowerCase();
+    return normalized && normalized !== "none" ? normalized : undefined;
+  }
+  if (raw && typeof raw === "object" && "status" in raw) {
+    const status = (raw as { status?: unknown }).status;
+    if (typeof status === "string") {
+      const normalized = status.trim().toLowerCase();
+      return normalized && normalized !== "none" ? normalized : undefined;
+    }
+  }
+  return undefined;
+}
+
+function formatAutostartBadge(order?: number, wait?: number): string | undefined {
+  if (order !== undefined && wait !== undefined) return `#${order} · ${wait}s`;
+  if (order !== undefined) return `#${order}`;
+  if (wait !== undefined) return `Wait ${wait}s`;
+  return undefined;
 }
 
 function extractEntityContainerSlug(entityId: string): string {
@@ -45,6 +82,7 @@ function extractEntityContainerSlug(entityId: string): string {
       .replace(/^.*?_container_switch_/, "")
       .replace(/^docker_container_/, "")
       .replace(/^container_switch_/, "")
+      .replace(/_tailscale_attention$/, "")
       .replace(/_cpu$/, "")
       .replace(/_memory_usage$/, "")
       .replace(/_memory$/, "")
@@ -174,6 +212,10 @@ export class UnraidDockerCard extends BaseUnraidCard {
     const cpus = this.getEntities("container_cpu");
     const mems = this.getEntities("container_memory_usage");
     const updates = this.getEntities("docker_container_update", "update");
+    const tailscaleSensors = this.getEntities(
+      "docker_container_tailscale_attention",
+      "binary_sensor"
+    );
 
     const list: ContainerItem[] = [];
     const server = this.getActiveDevice();
@@ -210,6 +252,41 @@ export class UnraidDockerCard extends BaseUnraidCard {
       const update = updates.find(
         (u) => extractEntityContainerSlug(u.entity_id) === slug
       );
+      const tsSensor = tailscaleSensors.find(
+        (t) => extractEntityContainerSlug(t.entity_id) === slug
+      );
+
+      const attrs = sw.attributes;
+      const tsEnabled =
+        attrs.tailscale_enabled === true || tsSensor !== undefined;
+      const tsOnline =
+        typeof attrs.tailscale_online === "boolean"
+          ? attrs.tailscale_online
+          : typeof tsSensor?.attributes.online === "boolean"
+            ? tsSensor.attributes.online
+            : undefined;
+      const needsAuth =
+        attrs.tailscale_needs_auth === true ||
+        tsSensor?.attributes.needs_auth === true;
+      const keyExpired =
+        attrs.tailscale_key_expired === true ||
+        tsSensor?.attributes.key_expired === true;
+      const tsAttention =
+        tsSensor?.state === "on" || needsAuth || keyExpired;
+      const tsAttentionLabel = needsAuth
+        ? "TS Auth"
+        : keyExpired
+          ? "TS Key Expired"
+          : tsAttention
+            ? "TS Attention"
+            : undefined;
+
+      const autoStartOrder =
+        positiveInt(attrs.auto_start_order) ??
+        positiveInt(autostart?.attributes.auto_start_order);
+      const autoStartWait =
+        positiveInt(attrs.auto_start_wait) ??
+        positiveInt(autostart?.attributes.auto_start_wait);
 
       list.push({
         id: slug,
@@ -226,6 +303,14 @@ export class UnraidDockerCard extends BaseUnraidCard {
         memoryUsage: formatDataSize(mem, this.hass?.locale, "B"),
         hasUpdate: update?.state === "on",
         updateEntityId: update?.entity_id,
+        tailscaleEnabled: tsEnabled || undefined,
+        tailscaleOnline: tsOnline,
+        tailscaleAttention: tsAttention || undefined,
+        tailscaleAttentionLabel: tsAttentionLabel,
+        isOrphaned: attrs.is_orphaned === true || undefined,
+        healthStatus: extractHealthStatus(attrs.health),
+        autoStartOrder,
+        autoStartWait,
       });
     }
 
@@ -236,11 +321,72 @@ export class UnraidDockerCard extends BaseUnraidCard {
     });
   }
 
+  private renderMetadataBadges(c: ContainerItem, compact = false): TemplateResult | typeof nothing {
+    const autostartBadge = formatAutostartBadge(c.autoStartOrder, c.autoStartWait);
+    const hasHealth =
+      c.healthStatus === "healthy" ||
+      c.healthStatus === "unhealthy" ||
+      c.healthStatus === "starting";
+    if (!c.tailscaleEnabled && !c.isOrphaned && !hasHealth && !autostartBadge) {
+      return nothing;
+    }
+
+    const healthClass =
+      c.healthStatus === "healthy"
+        ? "badge-online"
+        : c.healthStatus === "unhealthy"
+          ? "badge-error"
+          : "badge-warning";
+    const healthLabel =
+      c.healthStatus === "healthy"
+        ? "Healthy"
+        : c.healthStatus === "unhealthy"
+          ? "Unhealthy"
+          : c.healthStatus === "starting"
+            ? "Starting"
+            : "";
+
+    return html`
+      ${hasHealth
+        ? html`<span
+            class="badge ${healthClass} badge-compact"
+            title=${`Container health: ${c.healthStatus}`}
+          >${healthLabel}</span>`
+        : nothing}
+      ${c.tailscaleAttention
+        ? html`<span
+            class="badge badge-error badge-compact"
+            title="Tailscale requires attention"
+          >${c.tailscaleAttentionLabel || "TS Attention"}</span>`
+        : c.tailscaleEnabled
+          ? html`<span
+              class="badge ${c.tailscaleOnline === true ? "badge-online" : "badge-standby"} badge-compact"
+              title=${`Tailscale ${c.tailscaleOnline === true ? "online" : "enabled"}`}
+            >${compact ? "TS" : "Tailscale"}</span>`
+          : nothing}
+      ${c.isOrphaned
+        ? html`<span
+            class="badge badge-warning badge-compact"
+            title="Orphaned container (no Unraid template)"
+          >${compact ? "Orphan" : "Orphaned"}</span>`
+        : nothing}
+      ${autostartBadge
+        ? html`<span
+            class="badge badge-standby badge-compact"
+            title=${`Autostart${c.autoStartOrder !== undefined ? ` order #${c.autoStartOrder}` : ""}${c.autoStartWait !== undefined ? ` wait ${c.autoStartWait}s` : ""}`}
+          >${autostartBadge}</span>`
+        : nothing}
+    `;
+  }
+
   protected override render(): TemplateResult {
     const containers = this.getContainers();
     const runningCount = containers.filter((c) => c.isRunning).length;
     const stoppedCount = containers.length - runningCount;
     const updateCount = containers.filter((c) => c.hasUpdate).length;
+    const tailscaleAttentionCount = containers.filter(
+      (c) => c.tailscaleAttention
+    ).length;
 
     const checkUpdatesBtn = this.getEntity("check_container_updates", "button");
 
@@ -260,6 +406,14 @@ export class UnraidDockerCard extends BaseUnraidCard {
             <span class="badge badge-warning">
               ${iconTemplate(mdiAlertCircle, 12)}
               <span>${updateCount} Updates</span>
+            </span>
+          `
+        : nothing}
+      ${tailscaleAttentionCount > 0
+        ? html`
+            <span class="badge badge-error">
+              ${iconTemplate(mdiAlertCircle, 12)}
+              <span>${tailscaleAttentionCount} Tailscale</span>
             </span>
           `
         : nothing}
@@ -340,12 +494,15 @@ export class UnraidDockerCard extends BaseUnraidCard {
           ? html`
               <div class="container-grid">
                 ${filtered.map(
-                  (c) => html`
+                  (c) => {
+                    const metaBadges = this.renderMetadataBadges(c, true);
+                    return html`
                     <div
                       class="container-tile"
+                      style="flex-wrap: wrap;"
                       role="group" aria-label=${c.name}
                     >
-                      <div style="display: flex; align-items: center; gap: var(--ha-space-2, 8px); min-width: 0;">
+                      <div style="display: flex; align-items: center; gap: var(--ha-space-2, 8px); min-width: 0; flex: 1;">
                         <span class="status-dot ${c.isRunning ? "online" : "offline"}"></span>
                         ${resourceIconTemplate(this, c.picture, "grid")}
                         <button class="tile-name btn" title=${c.name} aria-label=${`Show details for ${c.name}`}
@@ -382,8 +539,12 @@ export class UnraidDockerCard extends BaseUnraidCard {
                           ${iconTemplate(mdiPower, 14)}
                         </button>
                       </div>
+                      ${metaBadges !== nothing
+                        ? html`<div class="container-meta" style="display: flex; flex-wrap: wrap; gap: var(--ha-space-1, 4px); flex-basis: 100%;">${metaBadges}</div>`
+                        : nothing}
                     </div>
-                  `
+                  `;
+                  }
                 )}
               </div>
             `
@@ -404,6 +565,7 @@ export class UnraidDockerCard extends BaseUnraidCard {
                         ${c.memoryUsage
                           ? html`<span style="font-size: var(--ha-font-size-s, 12px); color: var(--unraid-subtext);">${c.memoryUsage}</span>`
                           : nothing}
+                        ${this.renderMetadataBadges(c)}
                       </div>
                       <div class="row-right">
                         ${c.hasUpdate

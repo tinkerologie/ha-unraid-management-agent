@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Any, Final, cast
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.const import CONF_API_TOKEN, CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from pydantic import BaseModel
 
 from . import UnraidConfigEntry
+from .api.exceptions import redact_uma_tokens
 from .const import LEGACY_ACKNOWLEDGED_DISK_IO_ERRORS
 
 TO_REDACT = {
@@ -45,6 +46,11 @@ TO_REDACT = {
     "icon_url",
     "icon_token",
     "entity_picture",
+    # Tailscale-in-Docker and container WebUI addresses can expose tailnet/private hosts
+    "tailscale_ips",
+    "primary_routes",
+    "dns_name",
+    "web_ui_url",
 }
 
 # Keys redacted from persistent repair issue placeholders and data in
@@ -94,6 +100,36 @@ def _serialize_data(data: Any) -> Any:
     return data
 
 
+def _scrub_uma_tokens(data: Any) -> Any:
+    """Recursively redact embedded uma_* bearer token secrets in diagnostics values."""
+    if isinstance(data, str):
+        return redact_uma_tokens(data, replacement=REDACTED)
+    if isinstance(data, list):
+        return [_scrub_uma_tokens(item) for item in data]
+    if isinstance(data, dict):
+        return {
+            (
+                redact_uma_tokens(key, replacement=REDACTED)
+                if isinstance(key, str)
+                else key
+            ): _scrub_uma_tokens(value)
+            for key, value in data.items()
+        }
+    return data
+
+
+def _auth_principal_summary(coordinator: Any) -> dict[str, Any] | None:
+    """Return safe authorization principal metadata without token secrets."""
+    principal = getattr(coordinator, "auth_me", None)
+    if principal is None:
+        return None
+    return {
+        "role": principal.role,
+        "domains": list(principal.domains),
+        "legacy": principal.legacy,
+    }
+
+
 def _collector_cadence(data: Any) -> list[dict[str, Any]]:
     """Return each collector's current cadence and why it runs at it."""
     status = getattr(data, "collectors", None)
@@ -110,6 +146,69 @@ def _collector_cadence(data: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _redact_nested_list_ids(
+    coordinator_data: Any, section_key: str, list_key: str
+) -> Any:
+    """Redact ``id`` fields inside a nested list of dicts under coordinator_data."""
+    if not isinstance(coordinator_data, dict):
+        return coordinator_data
+    section = coordinator_data.get(section_key)
+    if not isinstance(section, dict):
+        return coordinator_data
+    items = section.get(list_key)
+    if not isinstance(items, list):
+        return coordinator_data
+    redacted_items = [
+        {**item, "id": REDACTED} if isinstance(item, dict) and item.get("id") else item
+        for item in items
+    ]
+    return {
+        **coordinator_data,
+        section_key: {
+            **section,
+            list_key: redacted_items,
+        },
+    }
+
+
+def _redact_tailscale_exit_node_ids(coordinator_data: Any) -> Any:
+    """Redact Tailscale exit node IDs inside container diagnostics data."""
+    if not isinstance(coordinator_data, dict):
+        return coordinator_data
+    containers = coordinator_data.get("containers")
+    if not isinstance(containers, list):
+        return coordinator_data
+    redacted_containers = []
+    for container in containers:
+        if not isinstance(container, dict):
+            redacted_containers.append(container)
+            continue
+        tailscale = container.get("tailscale")
+        if not isinstance(tailscale, dict):
+            redacted_containers.append(container)
+            continue
+        exit_node_status = tailscale.get("exit_node_status")
+        if not isinstance(exit_node_status, dict) or not exit_node_status.get("id"):
+            redacted_containers.append(container)
+            continue
+        redacted_containers.append(
+            {
+                **container,
+                "tailscale": {
+                    **tailscale,
+                    "exit_node_status": {
+                        **exit_node_status,
+                        "id": REDACTED,
+                    },
+                },
+            }
+        )
+    return {
+        **coordinator_data,
+        "containers": redacted_containers,
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: UnraidConfigEntry
 ) -> dict[str, Any]:
@@ -118,10 +217,17 @@ async def async_get_config_entry_diagnostics(
 
     # Serialize coordinator data (contains Pydantic models)
     coordinator_data = _serialize_data(coordinator.data)
+    coordinator_data = _redact_nested_list_ids(
+        coordinator_data, "system_boot", "candidate_drives"
+    )
+    coordinator_data = _redact_nested_list_ids(
+        coordinator_data, "assignable_disks", "disks"
+    )
+    coordinator_data = _redact_tailscale_exit_node_ids(coordinator_data)
 
     last_successful_update = coordinator.last_successful_update
 
-    return {
+    payload = {
         "entry": {
             "entry_id": entry.entry_id,
             "version": entry.version,
@@ -144,7 +250,10 @@ async def async_get_config_entry_diagnostics(
             # topic filter is None while the WebSocket receives every topic.
             "collection_mode": coordinator.collection_mode,
             "websocket_topics": coordinator.websocket_topics,
+            # Safe RBAC principal metadata from /api/v1/auth/me (never secrets).
+            "auth_principal": _auth_principal_summary(coordinator),
         },
         "collectors": _collector_cadence(coordinator.data),
         "coordinator_data": async_redact_data(coordinator_data, TO_REDACT),
     }
+    return cast("dict[str, Any]", _scrub_uma_tokens(payload))

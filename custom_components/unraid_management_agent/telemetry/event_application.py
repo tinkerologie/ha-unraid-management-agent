@@ -16,6 +16,8 @@ from custom_components.unraid_management_agent.api.events import (
     NotificationsResponseEvent,
     NotificationUpdateEvent,
     NUTStatusUpdateEvent,
+    PluginOperationUpdateEvent,
+    PluginUpdatesUpdateEvent,
     ShareListUpdateEvent,
     SourceStatusChangedEvent,
     SystemUpdateEvent,
@@ -35,6 +37,7 @@ from .state import (
     merge_collector_state,
     merge_notifications,
     merge_nut,
+    merge_plugin_updates,
 )
 
 
@@ -50,7 +53,12 @@ STATEFUL_EVENTS: Final = (
     CollectorStateChangeEvent,
     NotificationUpdateEvent,
     NUTStatusUpdateEvent,
+    PluginUpdatesUpdateEvent,
     VMListUpdateEvent,
+)
+
+_PLUGIN_OPERATION_TERMINAL_STATUSES: Final[frozenset[str]] = frozenset(
+    {"succeeded", "failed", "cancelled"}
 )
 
 
@@ -121,6 +129,25 @@ def apply_event(
                 else previous.collectors
             )
             data.collectors = merge_collector_state(current, event.data)
+        case PluginOperationUpdateEvent():
+            current = data.plugin_operation
+            if current is None and previous is not None:
+                current = previous.plugin_operation
+            if (
+                current is not None
+                and current.id == event.data.id
+                and current.status in _PLUGIN_OPERATION_TERMINAL_STATUSES
+                and event.data.status not in _PLUGIN_OPERATION_TERMINAL_STATUSES
+            ):
+                return EventOutcome.IGNORED
+            data.plugin_operation = event.data
+        case PluginUpdatesUpdateEvent():
+            current_plugins = data.plugins
+            if previous is not None and current_plugins is None:
+                current_plugins = previous.plugins
+            merged = merge_plugin_updates(current_plugins, event.data)
+            if merged is not None:
+                data.plugins = merged
         case SourceStatusChangedEvent():
             return EventOutcome.REFRESH_REQUESTED
         case _:
