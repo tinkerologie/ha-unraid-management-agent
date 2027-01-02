@@ -83,6 +83,10 @@ _Avoid_: A general Unraid health alert or notification.
 The integration option that retains monitoring while suppressing its server control capabilities.
 _Avoid_: The Management Agent's MCP read-only mode, server authentication policy.
 
+**Scoped API token**:
+A Management Agent bearer token (`uma_*`) assigned a least-privilege RBAC role (`read_only`, domain-scoped `operator`, or `admin`), inspected via `/api/v1/auth/me`.
+_Avoid_: Legacy global `API_TOKEN`, integration read-only mode option.
+
 ### Storage and resource readings
 
 **Array**:

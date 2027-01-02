@@ -18,6 +18,7 @@ from custom_components.unraid_management_agent.api.client import UnraidClient
 
 ROOT = Path(__file__).parent / "fixtures" / "producer_contract"
 ORIGIN = "http://unraid.invalid:8043"
+_UNSET: Any = object()
 
 
 def cases(folder: str) -> dict:
@@ -48,12 +49,16 @@ class FixtureSession:
         self.case = case
         self.body = body
         self.calls: list[tuple[str, URL, dict[str, str]]] = []
+        self.json_bodies: list[Any] = []
 
     @asynccontextmanager
-    async def request(self, *, method, url, headers, params, **_: Any):
+    async def request(
+        self, *, method, url, headers, params, json: Any = None, **_: Any
+    ):
         """Return a byte-backed aiohttp response and reject unlisted requests."""
         request_url = URL(url).extend_query(params or {})
         self.calls.append((method, request_url, dict(headers)))
+        self.json_bodies.append(json)
         assert (method, request_url) == (
             self.case["method"],
             URL(ORIGIN + self.case["path"]),
@@ -86,7 +91,14 @@ class FixtureSession:
             response.close()
 
 
-async def request(case_id: str, method: str, *args: Any, body: bytes | None = None):
+async def request(
+    case_id: str,
+    method: str,
+    *args: Any,
+    kwargs: dict[str, Any] | None = None,
+    body: bytes | None = None,
+    expected_json: Any = _UNSET,
+):
     """Decode fixture bytes through the public vendored client method."""
     case = (UPSTREAM | LEGACY)[case_id]
     adapter = FixtureSession(case, fixture(case_id) if body is None else body)
@@ -97,7 +109,7 @@ async def request(case_id: str, method: str, *args: Any, body: bytes | None = No
         api_token=token,
     )
     try:
-        return await getattr(client, method)(*args)
+        return await getattr(client, method)(*args, **(kwargs or {}))
     finally:
         assert adapter.calls == [
             (
@@ -106,6 +118,8 @@ async def request(case_id: str, method: str, *args: Any, body: bytes | None = No
                 {"Authorization": "Bearer fixture-token"},
             )
         ]
+        if expected_json is not _UNSET:
+            assert adapter.json_bodies == [expected_json]
 
 
 def assert_values(value, fields: dict) -> None:

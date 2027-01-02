@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.const import CONF_API_TOKEN, CONF_HOST, CONF_PORT
@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from pydantic import BaseModel
 
 from . import UnraidConfigEntry
+from .api.exceptions import redact_uma_tokens
 from .const import LEGACY_ACKNOWLEDGED_DISK_IO_ERRORS
 
 TO_REDACT = {
@@ -94,6 +95,36 @@ def _serialize_data(data: Any) -> Any:
     return data
 
 
+def _scrub_uma_tokens(data: Any) -> Any:
+    """Recursively redact embedded uma_* bearer token secrets in diagnostics values."""
+    if isinstance(data, str):
+        return redact_uma_tokens(data, replacement=REDACTED)
+    if isinstance(data, list):
+        return [_scrub_uma_tokens(item) for item in data]
+    if isinstance(data, dict):
+        return {
+            (
+                redact_uma_tokens(key, replacement=REDACTED)
+                if isinstance(key, str)
+                else key
+            ): _scrub_uma_tokens(value)
+            for key, value in data.items()
+        }
+    return data
+
+
+def _auth_principal_summary(coordinator: Any) -> dict[str, Any] | None:
+    """Return safe authorization principal metadata without token secrets."""
+    principal = getattr(coordinator, "auth_me", None)
+    if principal is None:
+        return None
+    return {
+        "role": principal.role,
+        "domains": list(principal.domains),
+        "legacy": principal.legacy,
+    }
+
+
 def _collector_cadence(data: Any) -> list[dict[str, Any]]:
     """Return each collector's current cadence and why it runs at it."""
     status = getattr(data, "collectors", None)
@@ -146,7 +177,7 @@ async def async_get_config_entry_diagnostics(
 
     last_successful_update = coordinator.last_successful_update
 
-    return {
+    payload = {
         "entry": {
             "entry_id": entry.entry_id,
             "version": entry.version,
@@ -169,7 +200,10 @@ async def async_get_config_entry_diagnostics(
             # topic filter is None while the WebSocket receives every topic.
             "collection_mode": coordinator.collection_mode,
             "websocket_topics": coordinator.websocket_topics,
+            # Safe RBAC principal metadata from /api/v1/auth/me (never secrets).
+            "auth_principal": _auth_principal_summary(coordinator),
         },
         "collectors": _collector_cadence(coordinator.data),
         "coordinator_data": async_redact_data(coordinator_data, TO_REDACT),
     }
+    return cast("dict[str, Any]", _scrub_uma_tokens(payload))

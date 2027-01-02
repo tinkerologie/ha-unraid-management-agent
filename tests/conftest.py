@@ -128,6 +128,7 @@ def mock_async_unraid_client() -> Generator[MagicMock]:
 
         # Mock all API methods - these return Pydantic models
         client.health_check = AsyncMock(return_value=True)
+        client.get_auth_me = AsyncMock(return_value=None)
         client.get_system_info = AsyncMock(return_value=mock_system_info())
         client.get_array_status = AsyncMock(return_value=mock_array_status())
         client.list_disks = AsyncMock(return_value=mock_disks())
@@ -204,6 +205,7 @@ def mock_async_unraid_client() -> Generator[MagicMock]:
         # Store host/port for WebSocket client
         client.host = MOCK_CONFIG[CONF_HOST]
         client.port = MOCK_CONFIG[CONF_PORT]
+        client.api_token = None
 
         yield client
 
@@ -323,6 +325,8 @@ def mock_coordinator(
         coordinator.client = mock_async_unraid_client
         coordinator.data = mock_unraid_data
         coordinator.last_update_success = True
+        coordinator.auth_me = None
+        coordinator.is_token_read_only = False
         coordinator.async_config_entry_first_refresh = AsyncMock()
         coordinator.async_request_refresh = AsyncMock()
         coordinator.async_start_websocket = AsyncMock()

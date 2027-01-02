@@ -12,9 +12,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import UnraidConfigEntry
+from .api.exceptions import UnraidForbiddenError
 from .const import CONF_ENABLE_FAN_CONTROL, DEFAULT_ENABLE_FAN_CONTROL, DOMAIN
 from .coordinator import UnraidDataUpdateCoordinator
 from .entity import UnraidBaseEntity
+from .service_target import insufficient_permissions_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -123,6 +125,10 @@ class UnraidFanSpeedNumber(UnraidBaseEntity, NumberEntity):
         client = self.coordinator.config_entry.runtime_data.client
         try:
             await client.set_fan_speed(self._fan_id, int(value))
+        except UnraidForbiddenError as err:
+            raise insufficient_permissions_error(
+                self.coordinator.config_entry.title
+            ) from err
         except Exception as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

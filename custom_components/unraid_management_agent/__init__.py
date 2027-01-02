@@ -34,6 +34,7 @@ from .api import (
     UnraidAuthenticationError,
     UnraidClient,
     UnraidConnectionError,
+    UnraidForbiddenError,
     UnraidWebSocketClient,
 )
 from .cleanup import async_cleanup_stale_entities, async_remove_empty_devices
@@ -64,7 +65,11 @@ from .frontend import async_register_frontend, async_unregister_frontend
 from .nic import async_remove_nic_devices
 from .presence import Presence, device_presence
 from .resource_icon import async_register_icon_view
-from .service_target import is_read_only, resolve_service_target
+from .service_target import (
+    insufficient_permissions_error,
+    is_read_only,
+    resolve_service_target,
+)
 from .vm_guest import VM_GUEST_KEY_PREFIX
 
 # Service field constants
@@ -692,8 +697,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: UnraidConfigEntry) -> bo
     # registry entries keep their original entity_ids instead of creating _2 duplicates.
     await _async_migrate_legacy_entity_unique_ids(hass, entry, coordinator)
 
-    # Store runtime data using the new pattern
-    read_only = is_read_only(entry)
+    # Store runtime data using the new pattern. A read_only scoped API token
+    # suppresses control platforms at runtime without mutating the user option.
+    read_only = is_read_only(entry) or coordinator.is_token_read_only
     platforms = READ_ONLY_PLATFORMS if read_only else PLATFORMS
     entry.runtime_data = UnraidRuntimeData(
         coordinator=coordinator, client=client, platforms=platforms
@@ -843,6 +849,15 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         try:
             await api_call()
             await coordinator.async_request_refresh()
+        except UnraidForbiddenError as err:
+            _LOGGER.warning(
+                "Service %s denied due to insufficient token permissions: %s",
+                translation_key,
+                err,
+            )
+            raise insufficient_permissions_error(
+                coordinator.config_entry.title
+            ) from err
         except Exception as err:
             _LOGGER.error("Service %s failed: %s", translation_key, err)
             raise HomeAssistantError(

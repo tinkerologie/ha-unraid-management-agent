@@ -4352,3 +4352,38 @@ def fan_sensor_keys(fans: Any) -> list[tuple[str, str, str, Any]]:
         seen.add(key)
         keyed.append((key.lower().replace(" ", "_"), name, display, fan))
     return keyed
+
+
+class AuthMeResponse(BaseModel):
+    """Effective authorization principal returned by GET /api/v1/auth/me."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str | None = Field(
+        None,
+        description="Managed token identifier (omitted for legacy API_TOKEN)",
+    )
+    name: str | None = Field(
+        None,
+        description="Managed token display name (omitted for legacy API_TOKEN)",
+    )
+    role: str = Field(
+        ...,
+        description="Effective authorization role (read_only, operator, or admin)",
+    )
+    domains: list[str] = Field(
+        default_factory=list,
+        description="Allowed control domains when role is operator",
+    )
+    legacy: bool = Field(
+        False,
+        description="True when authenticated via the legacy global API_TOKEN",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_domains(cls, data: Any) -> Any:
+        """Normalize explicit null domains to an empty list."""
+        if isinstance(data, dict) and data.get("domains") is None:
+            return {**data, "domains": []}
+        return data

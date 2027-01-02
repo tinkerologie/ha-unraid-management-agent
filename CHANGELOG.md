@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Support HTTP `201 Created` and `202 Accepted` responses and distinct `UnraidForbiddenError` (`403`) and `UnraidInsufficientStorageError` (`507`) exceptions in the vendored API client (#363).
+- Add `AuthMeResponse` and `UnraidClient.get_auth_me()` (`GET /api/v1/auth/me`) to inspect scoped API token permissions (`read_only`, domain-scoped `operator`, `admin`, and legacy `API_TOKEN`), degrading cleanly on `404` for older Management Agent versions (#363).
+- Enforce `read_only` scoped API tokens at runtime by suppressing control platforms without mutating the user's `integration read-only mode` option, and surface translated `insufficient_permissions` errors on `403 Forbidden` responses without triggering reauthentication (#363).
+- Detect WebSocket HTTP `401` handshake rejections and token-revocation close frames immediately, stopping reconnect retries and triggering an immediate coordinator auth check (`ConfigEntryAuthFailed` → Home Assistant reauthentication flow) (#363).
+- Expose safe RBAC principal metadata (`role`, `domains`, `legacy`) in `coordinator_health.auth_principal` diagnostics and sync upstream `auth-me-legacy`, `auth-me-managed`, and `auth-rbac-forbidden` producer contract fixtures (#363).
 - Add operational health and array degradation signals from Management Agent `var.ini` telemetry: optional `ArrayStatus` counts (`num_disabled_disks`, `num_invalid_disks`, `num_missing_disks`, `num_new_disks`, `num_mounted_disks`, `num_unmountable_disks`, `fs_state`) and `SystemInfo` boot/configuration flags (`safe_mode`, `start_mode`, `config_valid`, `config_error`), enabled-by-default `problem` binary sensors (`array_degraded`, `safe_mode`, `config_problem`) that remain unavailable on older agents and suppress `array_degraded` on pool-only servers, additional attributes on the `array_usage` and `system_status` sensors without changing existing entity IDs or unique IDs, degraded-array and Safe Mode/config-error indicators on the Storage and Server dashboard cards, and synced offline producer contract fixtures (`array-degraded`, `system-boot-health`, `system-boot-health-omitted`) (#364).
 - Decode `/proc/stat` `cpu_breakdown` and per-socket `cpu_packages` telemetry on `SystemInfo` (REST and WebSocket), surface CPU breakdown percentages as attributes on the existing CPU Usage sensor, and expose disabled-by-default diagnostic sensors for `cpu_iowait`, `cpu_steal`, and multi-socket per-package CPU power and temperature (#365).
 - Support Unraid 7.3+ read-only internal boot eligibility (`GET /api/v1/system/boot`) with graceful `404` suppression on older Management Agents, adding the enabled-by-default `boot_device` diagnostic sensor, the `boot_flash_internal_setup` problem binary sensor, diagnostics redaction for candidate drive serial numbers, and the `Internal boot` glossary definition (#365).
@@ -23,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Constrain `habluetooth<10` for `pytest-homeassistant` `2026.x` test environments (`pyproject.toml`, `script/test`, and `.github/workflows/ha-next.yml`) to prevent failures after `habluetooth` 10.x removed `habluetooth.util.recover_adapter` (#349).
+
+### Security
+
+- Redact embedded `uma_*` bearer token strings across diagnostics payloads, API client error messages, and WebSocket disconnect/auth logs without redacting unrelated identifiers such as `numa_*` (#363).
 
 ## [2026.12.2] — 2026-12-18
 

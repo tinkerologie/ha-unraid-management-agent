@@ -11,7 +11,7 @@ from typing import Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
+from homeassistant.const import CONF_API_TOKEN, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import (
@@ -23,7 +23,13 @@ from homeassistant.util import dt as dt_util
 
 from .api import UnraidClient
 from .api.events import WebSocketEvent, parse_event
-from .api.exceptions import UnraidAuthenticationError, UnraidConnectionError
+from .api.exceptions import (
+    UnraidAuthenticationError,
+    UnraidConnectionError,
+    UnraidNotFoundError,
+    redact_uma_tokens,
+)
+from .api.models import AuthMeResponse
 from .api.websocket import UnraidWebSocketClient
 from .collection import collection_mode as agent_collection_mode
 from .collection import subscription_topics
@@ -144,6 +150,8 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
         self._last_reboot_detected_at: datetime | None = None
         self._telemetry = UnraidTelemetryReconciler(client)
         self._websocket_update_fields: set[str] | None = None
+        self._auth_me: AuthMeResponse | None = None
+        self._ws_auth_revoked = False
 
         super().__init__(
             hass,
@@ -168,6 +176,40 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
     def websocket_connected(self) -> bool:
         """Return True if websocket is connected."""
         return self._ws_client is not None and self._ws_client.is_connected
+
+    @property
+    def auth_me(self) -> AuthMeResponse | None:
+        """Return the effective authorization principal from /api/v1/auth/me, if known."""
+        return self._auth_me
+
+    @property
+    def is_token_read_only(self) -> bool:
+        """Return True when the configured API token has the read_only RBAC role."""
+        return self._auth_me is not None and self._auth_me.role == "read_only"
+
+    async def _async_refresh_auth_me(self) -> None:
+        """Inspect effective token permissions via /api/v1/auth/me when a token is set."""
+        token = self.config_entry.data.get(CONF_API_TOKEN)
+        if not isinstance(token, str) or not token.strip():
+            self._auth_me = None
+            return
+        try:
+            self._auth_me = await self.client.get_auth_me()
+        except UnraidNotFoundError:
+            # Older Management Agent versions do not expose /api/v1/auth/me.
+            self._auth_me = None
+        except UnraidAuthenticationError:
+            if self._auth_me is not None or self._ws_auth_revoked:
+                raise
+            # Telemetry refresh succeeded right before this call, so an initial
+            # 401 from /auth/me indicates an unauthenticated agent.
+            self._auth_me = None
+            _LOGGER.debug(
+                "Agent returned 401 for /auth/me after telemetry succeeded; "
+                "treating server as unauthenticated"
+            )
+        except Exception as err:
+            _LOGGER.debug("Error fetching /auth/me principal metadata: %s", err)
 
     @property
     def collection_mode(self) -> str | None:
@@ -404,6 +446,8 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
             result = await self._telemetry.refresh(
                 self.data, self.config_entry.options, self._ws_client
             )
+            await self._async_refresh_auth_me()
+            self._ws_auth_revoked = False
             data = result.snapshot
             system = data.system
 
@@ -588,7 +632,7 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
         if close_code is not None:
             details.append(f"code={close_code}")
         if close_reason:
-            details.append(f"reason={close_reason!r}")
+            details.append(f"reason={redact_uma_tokens(close_reason)!r}")
         detail_suffix = f" ({', '.join(details)})" if details else ""
 
         message = f"WebSocket disconnected{detail_suffix}"
@@ -598,6 +642,18 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
             return
 
         _LOGGER.debug(message)
+
+    @callback
+    def _handle_ws_auth_error(self, err: Exception | None = None) -> None:
+        """Handle WebSocket HTTP 401 rejection or token revocation."""
+        detail = redact_uma_tokens(str(err)) if err else "unauthorized"
+        _LOGGER.warning(
+            "WebSocket authentication rejected (%s); triggering immediate auth check",
+            detail,
+        )
+        self._ws_auth_revoked = True
+        self._telemetry.invalidate_full_poll()
+        self.hass.async_create_task(self.async_request_refresh())
 
     async def async_start_websocket(self) -> None:
         """Start WebSocket connection for real-time updates."""
@@ -619,6 +675,7 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
                 on_message=self._handle_raw_message,
                 on_connect=self._handle_ws_connect,
                 on_disconnect=self._handle_ws_disconnect,
+                on_auth_error=self._handle_ws_auth_error,
                 auto_reconnect=True,
                 reconnect_delays=[1, 2, 5, 10, 30],
                 max_retries=10,

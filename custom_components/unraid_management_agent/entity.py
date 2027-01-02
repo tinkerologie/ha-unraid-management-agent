@@ -392,8 +392,10 @@ def build_gpu_device_info(
 
 
 def read_only_enabled(coordinator: UnraidDataUpdateCoordinator) -> bool:
-    """Return True when the entry is in read-only mode (nothing may change the server)."""
-    return bool(coordinator.config_entry.options.get(CONF_READ_ONLY, DEFAULT_READ_ONLY))
+    """Return True when the entry is in read-only mode or uses a read-only token."""
+    return bool(
+        coordinator.config_entry.options.get(CONF_READ_ONLY, DEFAULT_READ_ONLY)
+    ) or bool(getattr(coordinator, "is_token_read_only", False))
 
 
 def hwmon_devices_enabled(coordinator: UnraidDataUpdateCoordinator) -> bool:
