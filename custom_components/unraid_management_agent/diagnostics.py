@@ -141,6 +141,31 @@ def _collector_cadence(data: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _redact_boot_candidate_drives(coordinator_data: Any) -> Any:
+    """Redact candidate drive IDs that embed drive serial numbers."""
+    if not isinstance(coordinator_data, dict):
+        return coordinator_data
+    system_boot = coordinator_data.get("system_boot")
+    if not isinstance(system_boot, dict):
+        return coordinator_data
+    candidates = system_boot.get("candidate_drives")
+    if not isinstance(candidates, list):
+        return coordinator_data
+    redacted_candidates = [
+        {**drive, "id": REDACTED}
+        if isinstance(drive, dict) and drive.get("id")
+        else drive
+        for drive in candidates
+    ]
+    return {
+        **coordinator_data,
+        "system_boot": {
+            **system_boot,
+            "candidate_drives": redacted_candidates,
+        },
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: UnraidConfigEntry
 ) -> dict[str, Any]:
@@ -148,7 +173,7 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data.coordinator
 
     # Serialize coordinator data (contains Pydantic models)
-    coordinator_data = _serialize_data(coordinator.data)
+    coordinator_data = _redact_boot_candidate_drives(_serialize_data(coordinator.data))
 
     last_successful_update = coordinator.last_successful_update
 

@@ -9,6 +9,7 @@ import {
   iconTemplate,
   mdiAlertCircle,
   mdiServer,
+  mdiShieldAlert,
 } from "./icons";
 import { registerDashboardCard } from "./register-dashboard-card";
 
@@ -57,6 +58,9 @@ export class UnraidServerCard extends BaseUnraidCard {
     const uptimeState = this.getEntity("uptime");
     const alertsState = this.getEntity("notifications_unread_alert");
     const ipState = this.getEntity("network_interface_ip");
+    const safeModeState = this.getEntity("safe_mode", "binary_sensor");
+    const configProblemState = this.getEntity("config_problem", "binary_sensor");
+    const arrayDegradedState = this.getEntity("array_degraded", "binary_sensor");
 
     const cpuPct = Math.round(Number(cpuState?.state) || 0);
     const ramPct = Math.round(Number(ramState?.state) || 0);
@@ -67,6 +71,47 @@ export class UnraidServerCard extends BaseUnraidCard {
       ? arrayStarted.state === "on"
       : arrayStateNorm === "started" || arrayStateNorm === "normal";
     const alertCount = Number(alertsState?.state) || 0;
+    const isSafeMode = safeModeState?.state?.toLowerCase().trim() === "on";
+    const hasConfigProblem = configProblemState?.state?.toLowerCase().trim() === "on";
+    const isArrayDegraded = arrayDegradedState?.state?.toLowerCase().trim() === "on";
+    const configErrorText =
+      typeof configProblemState?.attributes?.config_error === "string"
+        ? configProblemState.attributes.config_error.trim()
+        : "";
+    const startModeText =
+      (typeof safeModeState?.attributes?.start_mode === "string" &&
+        safeModeState.attributes.start_mode.trim()) ||
+      (typeof configProblemState?.attributes?.start_mode === "string" &&
+        configProblemState.attributes.start_mode.trim()) ||
+      "";
+
+    const healthIssues: string[] = [];
+    if (hasConfigProblem) {
+      healthIssues.push(configErrorText ? `Config Error (${configErrorText})` : "Config Error");
+    }
+    if (isArrayDegraded) {
+      healthIssues.push("Array Degraded");
+    }
+    if (isSafeMode) {
+      healthIssues.push("Safe Mode");
+    }
+    if (alertCount > 0) {
+      healthIssues.push(`${alertCount} Active Alerts`);
+    }
+    const healthSummaryText = healthIssues.length > 0 ? healthIssues.join(" • ") : "Normal • Healthy";
+    const healthColor =
+      hasConfigProblem || isArrayDegraded || alertCount > 0
+        ? "var(--unraid-error)"
+        : isSafeMode
+        ? "var(--unraid-warning)"
+        : "var(--unraid-online)";
+    const healthTarget = hasConfigProblem
+      ? configProblemState
+      : isArrayDegraded
+      ? arrayDegradedState
+      : isSafeMode
+      ? safeModeState
+      : alertsState;
 
     const cpuModel = (cpuState?.attributes?.cpu_model as string) || (device?.model ?? "Multi-Core CPU");
     const ramUsedStr = (ramState?.attributes?.used as string) || "";
@@ -107,6 +152,36 @@ export class UnraidServerCard extends BaseUnraidCard {
         <span class="pulse-dot"></span>
         <span>Array ${arrayState?.state || (isArrayStarted ? "Started" : "Stopped")}</span>
       </span>
+      ${isArrayDegraded
+        ? html`
+            <span class="badge badge-error" title="Array has degraded disks">
+              ${iconTemplate(mdiAlertCircle, 13)}
+              <span>Array Degraded</span>
+            </span>
+          `
+        : nothing}
+      ${isSafeMode
+        ? html`
+            <span
+              class="badge badge-warning"
+              title=${startModeText ? `Start mode: ${startModeText}` : "Server booted in Safe Mode"}
+            >
+              ${iconTemplate(mdiShieldAlert, 13)}
+              <span>Safe Mode</span>
+            </span>
+          `
+        : nothing}
+      ${hasConfigProblem
+        ? html`
+            <span
+              class="badge badge-error"
+              title=${configErrorText ? `Config error: ${configErrorText}` : "Unraid configuration problem"}
+            >
+              ${iconTemplate(mdiAlertCircle, 13)}
+              <span>Config Error</span>
+            </span>
+          `
+        : nothing}
       ${alertCount > 0
         ? html`
             <span class="badge badge-error">
@@ -235,14 +310,15 @@ export class UnraidServerCard extends BaseUnraidCard {
                 </button>
                 <button
                   type="button"
-                  ?disabled=${!(alertsState)}
+                  data-health-summary
+                  ?disabled=${!(healthTarget)}
                   class="interactive detail-item"
-                  @click=${() => alertsState && this.openMoreInfo(alertsState.entity_id)}
-                  title="Click to view Notifications"
+                  @click=${() => healthTarget && this.openMoreInfo(healthTarget.entity_id)}
+                  title="Click to view System Health details"
                 >
                   <span class="detail-label">System Health</span>
-                  <span class="detail-val" style="color: ${alertCount === 0 ? "var(--unraid-online)" : "var(--unraid-error)"}">
-                    ${alertCount === 0 ? "Normal • Healthy" : `${alertCount} Active Alerts`}
+                  <span class="detail-val" style="color: ${healthColor}">
+                    ${healthSummaryText}
                   </span>
                 </button>
               </div>

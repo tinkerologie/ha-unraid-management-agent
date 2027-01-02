@@ -41,6 +41,7 @@ from custom_components.unraid_management_agent.api.models import (
     RegistrationInfo,
     ShareInfo,
     StorageTopology,
+    SystemBootInfo,
     SystemInfo,
     SystemServiceList,
     UnassignedInfo,
@@ -127,6 +128,7 @@ class RefreshPlan:
     parity_schedule: Fetch[ParitySchedule]
     parity_history: Fetch[ParityHistory]
     flash_info: Fetch[FlashDriveInfo]
+    system_boot: Fetch[SystemBootInfo]
     plugins: Fetch[PluginList]
     update_status: Fetch[UpdateStatus]
     docker_settings: Fetch[DockerSettings]
@@ -255,6 +257,9 @@ def build_plan(
         parity_schedule=Fetch("parity schedule", source.get_parity_schedule),
         parity_history=Fetch("parity history", parity_history),
         flash_info=Fetch("flash info", source.get_flash_info),
+        system_boot=Fetch(
+            "system boot info", source.get_system_boot, suppress_404=True
+        ),
         plugins=Fetch("plugins", source.list_plugins),
         update_status=Fetch("update status", source.get_update_status),
         docker_settings=Fetch("docker settings", source.get_docker_settings),
@@ -390,6 +395,7 @@ def assemble(plan: RefreshPlan, current: UnraidData | None) -> UnraidData:
         parity_schedule=plan.parity_schedule.value,
         parity_history=plan.parity_history.value,
         flash_info=plan.flash_info.value,
+        system_boot=plan.system_boot.value,
         plugins=plan.plugins.value,
         update_status=plan.update_status.value,
         docker_settings=plan.docker_settings.value,

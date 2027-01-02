@@ -140,6 +140,21 @@
       "cpu_frequency": {
         "name": "CPU Frequency"
       },
+      "cpu_iowait": {
+        "name": "CPU IOWait"
+      },
+      "cpu_steal": {
+        "name": "CPU Steal"
+      },
+      "cpu_package_power": {
+        "name": "CPU Package {package_id} Power"
+      },
+      "cpu_package_temperature": {
+        "name": "CPU Package {package_id} Temperature"
+      },
+      "boot_device": {
+        "name": "Boot Device"
+      },
       "swap_usage": {
         "name": "Swap Usage"
       },
@@ -603,6 +618,15 @@
       "parity_valid": {
         "name": "Parity Valid"
       },
+      "array_degraded": {
+        "name": "Array Degraded"
+      },
+      "safe_mode": {
+        "name": "Safe Mode"
+      },
+      "config_problem": {
+        "name": "Configuration Problem"
+      },
       "ups_connected": {
         "name": "UPS Connected"
       },
@@ -623,6 +647,9 @@
       },
       "flash_healthy": {
         "name": "Flash Healthy"
+      },
+      "boot_flash_internal_setup": {
+        "name": "Boot Flash Internal Setup"
       },
       "mover_running": {
         "name": "Mover Running"

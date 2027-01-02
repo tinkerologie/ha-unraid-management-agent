@@ -101,6 +101,10 @@ _Avoid_: Array, cache when no particular pool is meant.
 An Unraid server explicitly reporting no array data disks and no parity disks.
 _Avoid_: A server whose array data is temporarily unavailable.
 
+**Internal boot**:
+An Unraid 7.3+ configuration where Unraid boots from an internal non-USB drive or ZFS boot pool rather than a USB flash drive.
+_Avoid_: Flash drive backup, array disk.
+
 **User share**:
 A named Unraid view of files stored on its assigned pool or array storage.
 _Avoid_: Remote share, storage pool.

@@ -33,6 +33,8 @@ def mock_system_info() -> MagicMock:
     system.cpu_cores = 8
     system.cpu_threads = 8
     system.cpu_mhz = 3600.0
+    system.cpu_breakdown = None
+    system.cpu_packages = None
     system.ram_total_bytes = 34359738368  # 32 GB
     system.ram_used_bytes = 15534686208
     system.ram_free_bytes = 10737418240

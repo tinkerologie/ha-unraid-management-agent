@@ -393,6 +393,43 @@ class CpuPowerState(BaseModel):
     model_config = ConfigDict(frozen=True, extra="allow")
 
 
+class CPUBreakdown(BaseModel):
+    """Per-state CPU utilization percentages from /proc/stat."""
+
+    user: CoercedFloat = Field(None, description="User CPU utilization percentage")
+    nice: CoercedFloat = Field(None, description="Nice CPU utilization percentage")
+    system: CoercedFloat = Field(None, description="System CPU utilization percentage")
+    idle: CoercedFloat = Field(None, description="Idle CPU utilization percentage")
+    iowait: CoercedFloat = Field(
+        None, description="I/O wait CPU utilization percentage"
+    )
+    irq: CoercedFloat = Field(
+        None, description="Hardware IRQ CPU utilization percentage"
+    )
+    softirq: CoercedFloat = Field(
+        None, description="Software IRQ CPU utilization percentage"
+    )
+    steal: CoercedFloat = Field(None, description="Steal CPU utilization percentage")
+    guest: CoercedFloat = Field(None, description="Guest CPU utilization percentage")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class CPUPackageInfo(BaseModel):
+    """Per-socket CPU package power and temperature telemetry."""
+
+    id: CoercedInt = Field(None, description="CPU package/socket ID")
+    name: str | None = Field(None, description="CPU package name (e.g., package-0)")
+    power_watts: CoercedFloat = Field(
+        None, description="Package power consumption in watts"
+    )
+    temp_celsius: CoercedFloat = Field(
+        None, description="Package temperature in Celsius"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
 class SystemInfo(BaseModel):
     """System information response from the Unraid server."""
 
@@ -410,6 +447,12 @@ class SystemInfo(BaseModel):
     cpu_mhz: CoercedFloat = Field(None, description="CPU frequency in MHz")
     cpu_per_core_usage: dict[str, float] | None = Field(
         None, description="Per-core CPU usage"
+    )
+    cpu_breakdown: CPUBreakdown | None = Field(
+        None, description="Per-state CPU utilization percentages from /proc/stat"
+    )
+    cpu_packages: list[CPUPackageInfo] | None = Field(
+        None, description="Per-socket CPU package power and temperature telemetry"
     )
     cpu_temp_celsius: CoercedFloat = Field(
         None, description="CPU temperature in Celsius"
@@ -432,6 +475,20 @@ class SystemInfo(BaseModel):
     # Additional System Information
     openssl_version: str | None = Field(None, description="OpenSSL version")
     kernel_version: str | None = Field(None, description="Kernel version")
+
+    # Boot & Configuration Health (from var.ini; omitted when unavailable)
+    safe_mode: bool | None = Field(
+        None, description="Whether the server booted in Safe Mode"
+    )
+    start_mode: str | None = Field(
+        None, description="Unraid boot start mode (e.g., 'Normal', 'Safe')"
+    )
+    config_valid: bool | None = Field(
+        None, description="Whether the Unraid license and configuration are valid"
+    )
+    config_error: str | None = Field(
+        None, description="Configuration error reason when config_valid is False"
+    )
 
     # Virtualization Features
     hvm_enabled: bool | None = Field(
@@ -580,6 +637,23 @@ class ArrayStatus(BaseModel):
     num_disks: CoercedInt = Field(None, description="Total number of disks")
     num_data_disks: CoercedInt = Field(None, description="Number of data disks")
     num_parity_disks: CoercedInt = Field(None, description="Number of parity disks")
+    num_disabled_disks: CoercedInt = Field(
+        None, description="Number of disabled array disks"
+    )
+    num_invalid_disks: CoercedInt = Field(
+        None, description="Number of invalid array disks"
+    )
+    num_missing_disks: CoercedInt = Field(
+        None, description="Number of missing array disks"
+    )
+    num_new_disks: CoercedInt = Field(None, description="Number of new array disks")
+    num_mounted_disks: CoercedInt = Field(
+        None, description="Number of mounted array disks"
+    )
+    num_unmountable_disks: CoercedInt = Field(
+        None, description="Number of unmountable array disks"
+    )
+    fs_state: str | None = Field(None, description="Array filesystem state")
 
     # Capacity (API uses total_bytes, not size_bytes)
     total_bytes: CoercedInt = Field(None, description="Total array size in bytes")
@@ -4084,6 +4158,158 @@ class VMGuestInfo(BaseModel):
     timestamp: str | None = Field(None, description="Collection time")
 
     model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class BootCandidateDrive(BaseModel):
+    """Non-USB assignable drive evaluated for Unraid 7.3+ internal boot setup."""
+
+    id: str | None = Field(None, description="Drive identifier")
+    name: str | None = Field(None, description="Unraid device slot name (e.g., dev1)")
+    device: str | None = Field(None, description="Block device name (e.g., nvme1n1)")
+    model: str | None = Field(None, description="Drive model name")
+    serial_number: str | None = Field(None, description="Drive serial number")
+    size_bytes: CoercedInt = Field(None, description="Drive capacity in bytes")
+    interface_type: str | None = Field(
+        None, description="Drive interface type (nvme, sata)"
+    )
+    eligible: CoercedFlag = Field(
+        False, description="Whether drive is eligible for internal boot"
+    )
+    warnings: list[str] | None = Field(None, description="Drive eligibility warnings")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class SystemBootInfo(BaseModel):
+    """Current boot device details and Unraid 7.3+ internal boot eligibility."""
+
+    device_type: str | None = Field(
+        None, description="Boot device type ('usb', 'internal', or 'unknown')"
+    )
+    device: str | None = Field(None, description="Backing device of the boot partition")
+    filesystem: str | None = Field(None, description="Boot partition filesystem")
+    boot_pool: str | None = Field(None, description="ZFS boot pool name when present")
+    boot_pool_type: str | None = Field(
+        None, description="ZFS boot pool topology ('single', 'mirror')"
+    )
+
+    boot_eligible: bool | None = Field(
+        None, description="Whether Unraid 7.3+ internal boot is eligible"
+    )
+    enable_boot_transfer: bool | None = Field(
+        None, description="Whether internal boot transfer is enabled"
+    )
+    boot_size_default_mib: CoercedInt = Field(
+        None, description="Default internal boot partition size in MiB"
+    )
+    array_stopped: bool | None = Field(
+        None, description="Whether the array is currently stopped"
+    )
+    reserved_names: list[str] | None = Field(
+        None, description="Reserved boot pool names"
+    )
+    booted_from_flash_with_internal_boot_setup: CoercedFlag = Field(
+        False,
+        description=(
+            "True when booted from USB flash while another non-USB disk carries "
+            "an internal boot setup"
+        ),
+    )
+    candidate_drives: list[BootCandidateDrive] | None = Field(
+        None, description="Non-USB assignable candidate drives"
+    )
+    drive_warnings: list[str] | None = Field(
+        None, description="Aggregated human-readable candidate drive warnings"
+    )
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class PCIDevice(BaseModel):
+    """Host PCI function discovered from sysfs with IOMMU/VFIO status."""
+
+    address: str | None = Field(None, description="PCI address (e.g., 0000:01:00.0)")
+    vendor_id: str | None = Field(None, description="PCI vendor ID hex")
+    device_id: str | None = Field(None, description="PCI device ID hex")
+    class_code: str | None = Field(None, description="PCI class code hex")
+    vendor_name: str | None = Field(None, description="Vendor friendly name")
+    device_name: str | None = Field(None, description="Device friendly name")
+    class_name: str | None = Field(None, description="Device class friendly name")
+    iommu_group: CoercedInt = Field(None, description="IOMMU group number (0 is valid)")
+    driver: str | None = Field(None, description="Active kernel driver")
+    vfio_bound: CoercedFlag = Field(
+        False, description="Whether currently bound to vfio-pci"
+    )
+    vfio_configured: CoercedFlag = Field(
+        False, description="Whether configured in vfio-pci.cfg"
+    )
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class PCIDeviceList(BaseModel):
+    """Response envelope for GET /api/v1/hardware/pci."""
+
+    devices: list[PCIDevice] = Field(
+        default_factory=list, description="Host PCI devices"
+    )
+    count: CoercedInt = Field(None, description="Number of returned PCI devices")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_null_devices(cls, data: Any) -> Any:
+        """Normalize null devices lists from Go nil slices to empty lists."""
+        if isinstance(data, dict) and data.get("devices") is None:
+            data = dict(data)
+            data["devices"] = []
+        return data
+
+
+class USBDevice(BaseModel):
+    """Attached host USB device discovered from sysfs (no serial numbers)."""
+
+    bus: CoercedInt = Field(None, description="USB bus number")
+    device: CoercedInt = Field(None, description="USB device number")
+    vendor_id: str | None = Field(None, description="USB vendor ID hex")
+    product_id: str | None = Field(None, description="USB product ID hex")
+    manufacturer: str | None = Field(None, description="Manufacturer string")
+    product: str | None = Field(None, description="Product string")
+    description: str | None = Field(None, description="Friendly description from lsusb")
+    speed: str | None = Field(None, description="Link speed in Mbps")
+    device_class: str | None = Field(
+        None,
+        validation_alias=AliasChoices("class", "device_class"),
+        serialization_alias="class",
+        description="USB device class hex",
+    )
+    max_power: str | None = Field(None, description="Maximum power draw (e.g., 200mA)")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class USBDeviceList(BaseModel):
+    """Response envelope for GET /api/v1/hardware/usb."""
+
+    devices: list[USBDevice] = Field(
+        default_factory=list, description="Attached host USB devices"
+    )
+    count: CoercedInt = Field(None, description="Number of returned USB devices")
+    timestamp: str | None = Field(None, description="Data collection timestamp")
+
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_null_devices(cls, data: Any) -> Any:
+        """Normalize null devices lists from Go nil slices to empty lists."""
+        if isinstance(data, dict) and data.get("devices") is None:
+            data = dict(data)
+            data["devices"] = []
+        return data
 
 
 @memo_by_identity

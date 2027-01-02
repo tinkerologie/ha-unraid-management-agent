@@ -36,6 +36,7 @@ from custom_components.unraid_management_agent.api.models import (
     RemoteShare,
     ShareInfo,
     StorageTopology,
+    SystemBootInfo,
     SystemInfo,
     SystemService,
     UnassignedDevice,
@@ -126,6 +127,9 @@ class UnraidData:
     # Running state of system services (docker, libvirt, nginx, ...) from
     # /services; None when the agent lacks the endpoint or the fetch failed
     system_services: list[SystemService] | None = None
+    # Current boot device and Unraid 7.3+ internal boot eligibility from
+    # /system/boot; None when the agent lacks the endpoint (404) or fetch failed
+    system_boot: SystemBootInfo | None = None
 
 
 def drop_replaced_vm_guests(
