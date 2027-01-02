@@ -57,6 +57,10 @@ STATEFUL_EVENTS: Final = (
     VMListUpdateEvent,
 )
 
+_PLUGIN_OPERATION_TERMINAL_STATUSES: Final[frozenset[str]] = frozenset(
+    {"succeeded", "failed", "cancelled"}
+)
+
 
 def apply_event(
     data: UnraidData | None,
@@ -126,6 +130,16 @@ def apply_event(
             )
             data.collectors = merge_collector_state(current, event.data)
         case PluginOperationUpdateEvent():
+            current = data.plugin_operation
+            if current is None and previous is not None:
+                current = previous.plugin_operation
+            if (
+                current is not None
+                and current.id == event.data.id
+                and current.status in _PLUGIN_OPERATION_TERMINAL_STATUSES
+                and event.data.status not in _PLUGIN_OPERATION_TERMINAL_STATUSES
+            ):
+                return EventOutcome.IGNORED
             data.plugin_operation = event.data
         case PluginUpdatesUpdateEvent():
             current_plugins = data.plugins

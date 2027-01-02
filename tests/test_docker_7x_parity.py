@@ -411,6 +411,17 @@ async def test_client_attach_container_network_and_windowed_logs() -> None:
     with pytest.raises(UnraidValidationError):
         await client.get_container_logs("plex", limit=0)
 
+    # Reject path-traversal / reserved container_id values before making any HTTP call
+    mock_request.reset_mock()
+    for bad_id in ("../plugins/update-all#", "..", ".", "", "   ", "a/b", "a?x=1"):
+        with pytest.raises(UnraidValidationError):
+            await client.set_container_autostart(bad_id, enabled=True)
+        with pytest.raises(UnraidValidationError):
+            await client.attach_container_network(bad_id, "media")
+        with pytest.raises(UnraidValidationError):
+            await client.get_container_logs(bad_id)
+    mock_request.assert_not_awaited()
+
 
 @pytest.mark.usefixtures(
     "mock_unraid_client_class", "mock_unraid_websocket_client_class"

@@ -26,6 +26,7 @@ from custom_components.unraid_management_agent.api.exceptions import (
     UnraidConflictError,
     UnraidForbiddenError,
     UnraidNotFoundError,
+    UnraidValidationError,
 )
 
 
@@ -627,3 +628,193 @@ async def test_plugins_update_all_service_action_and_client_only_boundary(
             DOMAIN, "plugins_update_all", blocking=True, return_response=True
         )
     assert err_ro.value.translation_key == "read_only_mode"
+
+
+@pytest.mark.parametrize(
+    "bad_segment",
+    [
+        "",
+        "   ",
+        ".",
+        "..",
+        "../plugins/update-all#",
+        "foo/bar",
+        "foo\\bar",
+        "foo?bar=1",
+        "foo#frag",
+        "foo\nbar",
+    ],
+)
+async def test_client_plugin_path_segments_reject_traversal(bad_segment: str) -> None:
+    """Plugin path-interpolated methods reject traversal/reserved segments before HTTP."""
+    client, stub = _client(200, {})
+
+    with pytest.raises(UnraidValidationError):
+        await client.update_plugin(bad_segment)
+    with pytest.raises(UnraidValidationError):
+        await client.remove_plugin(bad_segment)
+    with pytest.raises(UnraidValidationError):
+        await client.get_plugin_operation(bad_segment)
+    with pytest.raises(UnraidValidationError):
+        await client.cancel_plugin_operation(bad_segment)
+
+    assert stub.calls == []
+
+
+@pytest.mark.usefixtures("mock_unraid_websocket_client_class")
+async def test_coordinator_plugin_waiter_hardening_and_stale_ws_regression(
+    hass,
+    mock_unraid_client_class,
+    mock_async_unraid_client,
+) -> None:
+    """Waiters re-raise 401/403, cancel on stop, guard capacity, and reject stale WS updates."""
+    from homeassistant.const import CONF_API_TOKEN
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.unraid_management_agent.api.models import (
+        AuthMeResponse,
+        PluginInfo,
+        PluginList,
+        PluginOperation,
+    )
+    from custom_components.unraid_management_agent.const import DOMAIN
+    from custom_components.unraid_management_agent.coordinator import (
+        _MAX_CACHED_PLUGIN_OPERATIONS,
+    )
+    from custom_components.unraid_management_agent.telemetry import (
+        EventOutcome,
+        UnraidData,
+    )
+    from custom_components.unraid_management_agent.telemetry.event_application import (
+        apply_event,
+    )
+    from custom_components.unraid_management_agent.update import UnraidPluginUpdate
+
+    from .const import MOCK_CONFIG, MOCK_OPTIONS
+
+    mock_async_unraid_client.get_auth_me.return_value = AuthMeResponse(
+        role="admin", legacy=False
+    )
+    mock_async_unraid_client.list_plugins.return_value = PluginList(
+        plugins=[
+            PluginInfo(
+                name="sample",
+                version="1.0.0",
+                update_available=True,
+                latest_version="2.0.0",
+            )
+        ],
+        total_plugins=1,
+        plugins_with_updates=1,
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Unraid (unraid-test)",
+        data={**MOCK_CONFIG, CONF_API_TOKEN: "uma_admin_token"},
+        options=MOCK_OPTIONS,
+        entry_id="test_entry_waiter_hardening",
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.coordinator
+
+    # (a) 401 and 403 are re-raised immediately during polling fallback
+    for auth_exc in (
+        UnraidAuthenticationError("Unauthorized", status_code=401),
+        UnraidForbiddenError("Forbidden", status_code=403),
+    ):
+        mock_async_unraid_client.get_plugin_operation.reset_mock()
+        mock_async_unraid_client.get_plugin_operation.side_effect = auth_exc
+        with pytest.raises(type(auth_exc)):
+            await coordinator.async_wait_for_plugin_operation(
+                f"plgop_auth_{auth_exc.status_code}", timeout=5.0, poll_interval=0.01
+            )
+        assert mock_async_unraid_client.get_plugin_operation.await_count == 1
+
+    # (b) Stopping WebSocket / unloading cancels pending waiters cleanly
+    mock_async_unraid_client.get_plugin_operation.side_effect = None
+    wait_task = asyncio.create_task(
+        coordinator.async_wait_for_plugin_operation(
+            "plgop_unload", timeout=30.0, poll_interval=10.0
+        )
+    )
+    await asyncio.sleep(0.01)
+    assert "plgop_unload" in coordinator._plugin_op_waiters
+    await coordinator.async_stop_websocket()
+    with pytest.raises(asyncio.CancelledError):
+        await wait_task
+    assert coordinator._plugin_op_waiters == {}
+
+    # (c) Delayed "running" WS event after "succeeded" does NOT regress data or in_progress
+    entity = UnraidPluginUpdate(coordinator, "sample")
+    coordinator._handle_raw_message(
+        {
+            "event": "plugin_operation_update",
+            "data": {
+                "id": "plgop_race",
+                "action": "update",
+                "target": "sample",
+                "status": "succeeded",
+                "output": ["done"],
+            },
+        }
+    )
+    assert coordinator.data.plugin_operation is not None
+    assert coordinator.data.plugin_operation.status == "succeeded"
+    assert entity.in_progress is False
+
+    coordinator._handle_raw_message(
+        {
+            "event": "plugin_operation_update",
+            "data": {
+                "id": "plgop_race",
+                "action": "update",
+                "target": "sample",
+                "status": "running",
+                "output": ["stale"],
+            },
+        }
+    )
+    assert coordinator.data.plugin_operation.status == "succeeded"
+    assert entity.in_progress is False
+
+    # Defense-in-depth: apply_event directly also ignores stale non-terminal event
+    snapshot = UnraidData(
+        plugin_operation=PluginOperation(
+            id="plgop_direct", action="update", target="sample", status="succeeded"
+        )
+    )
+    stale_event = PluginOperationUpdateEvent(
+        data=PluginOperation(
+            id="plgop_direct", action="update", target="sample", status="running"
+        )
+    )
+    assert apply_event(snapshot, stale_event) is EventOutcome.IGNORED
+    assert snapshot.plugin_operation is not None
+    assert snapshot.plugin_operation.status == "succeeded"
+
+    # (d) Updating an existing operation.id at capacity does not evict another key
+    coordinator._plugin_operations.clear()
+    for i in range(_MAX_CACHED_PLUGIN_OPERATIONS):
+        assert coordinator.record_plugin_operation(
+            PluginOperation(id=f"plgop_cap_{i}", action="update", status="running")
+        )
+    assert len(coordinator._plugin_operations) == _MAX_CACHED_PLUGIN_OPERATIONS
+    assert "plgop_cap_0" in coordinator._plugin_operations
+
+    # Updating existing key at capacity preserves plgop_cap_0
+    assert coordinator.record_plugin_operation(
+        PluginOperation(id="plgop_cap_25", action="update", status="succeeded")
+    )
+    assert len(coordinator._plugin_operations) == _MAX_CACHED_PLUGIN_OPERATIONS
+    assert "plgop_cap_0" in coordinator._plugin_operations
+    assert coordinator._plugin_operations["plgop_cap_25"].status == "succeeded"
+
+    # Recording a brand-new key at capacity evicts the oldest key
+    assert coordinator.record_plugin_operation(
+        PluginOperation(id="plgop_cap_new", action="update", status="running")
+    )
+    assert len(coordinator._plugin_operations) == _MAX_CACHED_PLUGIN_OPERATIONS
+    assert "plgop_cap_0" not in coordinator._plugin_operations
+    assert "plgop_cap_new" in coordinator._plugin_operations

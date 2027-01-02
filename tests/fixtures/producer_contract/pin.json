@@ -2,7 +2,7 @@
   "repository": "https://github.com/tinkerologie/unraid-management-agent",
   "commit": "f78e465d26e6f0e7371029b5ff3831d08e17a543",
   "schema_revision": 1,
-  "retrieved": "2026-11-09",
+  "retrieved": "2027-01-02",
   "sha256": {
     "array-degraded.json": "8f0bde4781604ba45e0c692d9657c5455ffdc67c0caf1bf3a1fcf7becd733c3b",
     "array-slot-assign.json": "d0a1c2a533c0c79a807f185a54fe3bfd34b554e869e949af0988c60864d59dac",

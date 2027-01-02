@@ -18,8 +18,11 @@ from .exceptions import UnraidAuthenticationError, redact_uma_tokens
 # 1009 close that limit causes made the integration reconnect every minute.
 WS_MAX_MESSAGE_SIZE = 64 * 1024 * 1024
 
-# WebSocket close codes indicating authentication revocation or policy violation
-_AUTH_CLOSE_CODES: frozenset[int] = frozenset({1008, 4001, 4401})
+# Explicit application-defined WebSocket close codes for authentication failure.
+_AUTH_CLOSE_CODES: frozenset[int] = frozenset({4001, 4401})
+# RFC 6455 Policy Violation (1008) is only treated as an auth failure when a
+# bearer token is configured or the close reason indicates authentication.
+_POLICY_VIOLATION_CLOSE_CODE = 1008
 _AUTH_CLOSE_KEYWORDS: tuple[str, ...] = (
     "revok",
     "expir",
@@ -41,9 +44,16 @@ def _handshake_status_code(exc: BaseException) -> int | None:
     return None
 
 
-def _is_auth_close(code: int | None, reason: str | None) -> bool:
+def _is_auth_close(
+    code: int | None,
+    reason: str | None,
+    *,
+    has_api_token: bool = False,
+) -> bool:
     """Return True when a WebSocket close frame indicates token revocation or expiry."""
     if code in _AUTH_CLOSE_CODES:
+        return True
+    if code == _POLICY_VIOLATION_CLOSE_CODE and has_api_token:
         return True
     if not reason:
         return False
@@ -133,10 +143,9 @@ class UnraidWebSocketClient:
         topics: list[str] | None = None,
     ):
         self.host = host
+        self.api_token = api_token.strip() if api_token and api_token.strip() else None
         self._headers: dict[str, str] = (
-            {"Authorization": f"Bearer {api_token.strip()}"}
-            if api_token and api_token.strip()
-            else {}
+            {"Authorization": f"Bearer {self.api_token}"} if self.api_token else {}
         )
         self.port = port
         protocol = "wss" if use_wss else "ws"
@@ -409,7 +418,11 @@ class UnraidWebSocketClient:
                                 if isinstance(raw_reason, str)
                                 else raw_reason
                             )
-                            if _is_auth_close(disconnect_code, disconnect_reason):
+                            if _is_auth_close(
+                                disconnect_code,
+                                disconnect_reason,
+                                has_api_token=bool(self.api_token),
+                            ):
                                 auth_error = UnraidAuthenticationError(
                                     "WebSocket closed due to authentication failure"
                                     f" (code={disconnect_code})",

@@ -48,6 +48,7 @@ TO_REDACT = {
     "entity_picture",
     # Tailscale-in-Docker and container WebUI addresses can expose tailnet/private hosts
     "tailscale_ips",
+    "primary_routes",
     "dns_name",
     "web_ui_url",
 }
@@ -145,51 +146,66 @@ def _collector_cadence(data: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _redact_boot_candidate_drives(coordinator_data: Any) -> Any:
-    """Redact candidate drive IDs that embed drive serial numbers."""
+def _redact_nested_list_ids(
+    coordinator_data: Any, section_key: str, list_key: str
+) -> Any:
+    """Redact ``id`` fields inside a nested list of dicts under coordinator_data."""
     if not isinstance(coordinator_data, dict):
         return coordinator_data
-    system_boot = coordinator_data.get("system_boot")
-    if not isinstance(system_boot, dict):
+    section = coordinator_data.get(section_key)
+    if not isinstance(section, dict):
         return coordinator_data
-    candidates = system_boot.get("candidate_drives")
-    if not isinstance(candidates, list):
+    items = section.get(list_key)
+    if not isinstance(items, list):
         return coordinator_data
-    redacted_candidates = [
-        {**drive, "id": REDACTED}
-        if isinstance(drive, dict) and drive.get("id")
-        else drive
-        for drive in candidates
+    redacted_items = [
+        {**item, "id": REDACTED} if isinstance(item, dict) and item.get("id") else item
+        for item in items
     ]
     return {
         **coordinator_data,
-        "system_boot": {
-            **system_boot,
-            "candidate_drives": redacted_candidates,
+        section_key: {
+            **section,
+            list_key: redacted_items,
         },
     }
 
 
-def _redact_assignable_disks(coordinator_data: Any) -> Any:
-    """Redact assignable disk IDs that embed drive serial numbers."""
+def _redact_tailscale_exit_node_ids(coordinator_data: Any) -> Any:
+    """Redact Tailscale exit node IDs inside container diagnostics data."""
     if not isinstance(coordinator_data, dict):
         return coordinator_data
-    assignable = coordinator_data.get("assignable_disks")
-    if not isinstance(assignable, dict):
+    containers = coordinator_data.get("containers")
+    if not isinstance(containers, list):
         return coordinator_data
-    disks = assignable.get("disks")
-    if not isinstance(disks, list):
-        return coordinator_data
-    redacted_disks = [
-        {**disk, "id": REDACTED} if isinstance(disk, dict) and disk.get("id") else disk
-        for disk in disks
-    ]
+    redacted_containers = []
+    for container in containers:
+        if not isinstance(container, dict):
+            redacted_containers.append(container)
+            continue
+        tailscale = container.get("tailscale")
+        if not isinstance(tailscale, dict):
+            redacted_containers.append(container)
+            continue
+        exit_node_status = tailscale.get("exit_node_status")
+        if not isinstance(exit_node_status, dict) or not exit_node_status.get("id"):
+            redacted_containers.append(container)
+            continue
+        redacted_containers.append(
+            {
+                **container,
+                "tailscale": {
+                    **tailscale,
+                    "exit_node_status": {
+                        **exit_node_status,
+                        "id": REDACTED,
+                    },
+                },
+            }
+        )
     return {
         **coordinator_data,
-        "assignable_disks": {
-            **assignable,
-            "disks": redacted_disks,
-        },
+        "containers": redacted_containers,
     }
 
 
@@ -200,9 +216,14 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data.coordinator
 
     # Serialize coordinator data (contains Pydantic models)
-    coordinator_data = _redact_assignable_disks(
-        _redact_boot_candidate_drives(_serialize_data(coordinator.data))
+    coordinator_data = _serialize_data(coordinator.data)
+    coordinator_data = _redact_nested_list_ids(
+        coordinator_data, "system_boot", "candidate_drives"
     )
+    coordinator_data = _redact_nested_list_ids(
+        coordinator_data, "assignable_disks", "disks"
+    )
+    coordinator_data = _redact_tailscale_exit_node_ids(coordinator_data)
 
     last_successful_update = coordinator.last_successful_update
 

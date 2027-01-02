@@ -169,7 +169,7 @@ async def test_upgrading_read_only_token_restores_controls(
 async def test_auth_me_404_degrades_to_unrestricted(
     hass: HomeAssistant, mock_async_unraid_client: MagicMock
 ) -> None:
-    """Older Management Agents returning 404 on /auth/me keep full controls."""
+    """Older Management Agents returning 404 on /auth/me latch unsupported until reload."""
     mock_async_unraid_client.get_auth_me = AsyncMock(
         side_effect=UnraidNotFoundError("Not found", status_code=404)
     )
@@ -182,6 +182,17 @@ async def test_auth_me_404_degrades_to_unrestricted(
     assert entry.runtime_data.coordinator.is_token_read_only is False
     assert {"switch", "button"} <= _domains(hass, entry.entry_id)
     assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert mock_async_unraid_client.get_auth_me.await_count == 1
+
+    # Subsequent refreshes must not keep polling /auth/me every 30s
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert mock_async_unraid_client.get_auth_me.await_count == 1
+
+    # Reload creates a new coordinator instance and checks /auth/me again
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_async_unraid_client.get_auth_me.await_count == 2
 
 
 @pytest.mark.usefixtures("mock_unraid_websocket_client_class")
@@ -410,6 +421,112 @@ async def test_ws_auth_close_frame_stops_immediately_without_retries(
     )
 
     connect_mock = MagicMock(return_value=_ClosingWS())
+    with (
+        patch("websockets.connect", connect_mock),
+        patch("asyncio.sleep", new_callable=AsyncMock) as sleep_mock,
+    ):
+        await ws_client.start()
+
+    assert connect_mock.call_count == 1
+    sleep_mock.assert_not_awaited()
+    assert len(auth_errors) == 1
+    assert isinstance(auth_errors[0], UnraidAuthenticationError)
+    reconnect_failed.assert_not_called()
+
+
+async def test_ws_1008_unauthenticated_generic_reason_reconnects() -> None:
+    """Unauthenticated 1008 with generic reason reconnects instead of killing WS push."""
+    auth_errors: list[Exception] = []
+    reconnect_failed = MagicMock()
+
+    class _PolicyCloseWS:
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def send(self, _data: str) -> None:
+            return None
+
+        async def recv(self) -> str:
+            raise websockets.exceptions.ConnectionClosed(
+                websockets.frames.Close(1008, "policy violation"), None
+            )
+
+        async def close(self) -> None:
+            return None
+
+    ws_client = UnraidWebSocketClient(
+        "192.0.2.10",
+        8043,
+        api_token=None,
+        on_auth_error=auth_errors.append,
+        on_reconnect_failed=reconnect_failed,
+        auto_reconnect=True,
+        reconnect_delays=[1],
+        max_retries=2,
+    )
+
+    connect_mock = MagicMock(return_value=_PolicyCloseWS())
+    with (
+        patch("websockets.connect", connect_mock),
+        patch("asyncio.sleep", new_callable=AsyncMock) as sleep_mock,
+    ):
+        await ws_client.start()
+
+    # Initial attempt + 2 reconnect retries (did NOT stop as an auth failure)
+    assert connect_mock.call_count == 3
+    assert sleep_mock.await_count == 2
+    assert auth_errors == []
+    reconnect_failed.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("api_token", "reason"),
+    [
+        ("uma_revoked_token_1234", "policy violation"),
+        ("uma_revoked_token_1234", ""),
+        (None, "token revoked"),
+    ],
+)
+async def test_ws_1008_authenticated_or_auth_reason_stops_immediately(
+    api_token: str | None, reason: str
+) -> None:
+    """Close code 1008 stops immediately when authenticated or reason indicates auth."""
+    auth_errors: list[Exception] = []
+    reconnect_failed = MagicMock()
+
+    class _PolicyCloseWS:
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def send(self, _data: str) -> None:
+            return None
+
+        async def recv(self) -> str:
+            raise websockets.exceptions.ConnectionClosed(
+                websockets.frames.Close(1008, reason), None
+            )
+
+        async def close(self) -> None:
+            return None
+
+    ws_client = UnraidWebSocketClient(
+        "192.0.2.10",
+        8043,
+        api_token=api_token,
+        on_auth_error=auth_errors.append,
+        on_reconnect_failed=reconnect_failed,
+        auto_reconnect=True,
+        reconnect_delays=[1, 2],
+        max_retries=5,
+    )
+
+    connect_mock = MagicMock(return_value=_PolicyCloseWS())
     with (
         patch("websockets.connect", connect_mock),
         patch("asyncio.sleep", new_callable=AsyncMock) as sleep_mock,

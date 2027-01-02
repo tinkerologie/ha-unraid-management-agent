@@ -397,6 +397,7 @@ async def test_backup_flash_drive_service_enforces_read_only_token(
                 status_code=403,
             ),
             "/mnt/user/backups",
+            HomeAssistantError,
             "flash_backup_forbidden",
             "title",
         ),
@@ -406,6 +407,7 @@ async def test_backup_flash_drive_service_enforces_read_only_token(
                 status_code=409,
             ),
             "/mnt/user/backups",
+            HomeAssistantError,
             "flash_backup_conflict",
             "title",
         ),
@@ -415,6 +417,7 @@ async def test_backup_flash_drive_service_enforces_read_only_token(
                 status_code=400,
             ),
             "/mnt/user/../../etc",
+            ServiceValidationError,
             "flash_backup_invalid_destination",
             "destination_dir",
         ),
@@ -424,12 +427,14 @@ async def test_backup_flash_drive_service_enforces_read_only_token(
                 status_code=507,
             ),
             "/mnt/user/backups",
+            HomeAssistantError,
             "flash_backup_insufficient_storage",
             "destination_dir",
         ),
         (
             UnraidAPIError("Internal flash backup error", status_code=500),
             "/mnt/user/backups",
+            HomeAssistantError,
             "flash_backup_failed",
             "none",
         ),
@@ -439,15 +444,15 @@ async def test_backup_flash_drive_service_error_mapping(
     hass: HomeAssistant,
     mock_config_entry,
     mock_async_unraid_client: MagicMock,
-    case: tuple[Exception, str, str, str],
+    case: tuple[Exception, str, type[HomeAssistantError], str, str],
 ) -> None:
-    """Service maps 400/403/409/507/generic errors to translated HomeAssistantError."""
-    api_error, destination_dir, expected_key, placeholder_kind = case
+    """Service maps 400 to ServiceValidationError and 403/409/507/generic to HomeAssistantError."""
+    api_error, destination_dir, expected_exc, expected_key, placeholder_kind = case
     mock_async_unraid_client.backup_flash_drive = AsyncMock(side_effect=api_error)
     assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    with pytest.raises(HomeAssistantError) as err:
+    with pytest.raises(expected_exc) as err:
         await hass.services.async_call(
             DOMAIN,
             "backup_flash_drive",
@@ -472,6 +477,35 @@ async def test_backup_flash_drive_service_error_mapping(
     assert not any(
         f["context"]["source"] == config_entries.SOURCE_REAUTH for f in flows
     )
+
+
+@pytest.mark.usefixtures(
+    "mock_unraid_client_class", "mock_unraid_websocket_client_class"
+)
+async def test_backup_flash_drive_service_scrubs_tokens_in_destination_logs(
+    hass: HomeAssistant,
+    mock_config_entry,
+    mock_async_unraid_client: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Embedded uma_* tokens in destination_dir are scrubbed from logs and errors."""
+    secret = "uma_SecretFlashToken_1234567890"  # noqa: S105
+    mock_async_unraid_client.backup_flash_drive = AsyncMock(
+        side_effect=UnraidValidationError("invalid destination", status_code=400)
+    )
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    with caplog.at_level("WARNING"), pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN,
+            "backup_flash_drive",
+            {"destination_dir": f"/mnt/user/{secret}"},
+            blocking=True,
+        )
+
+    assert secret not in caplog.text
+    assert secret not in str(err.value.translation_placeholders)
 
 
 def test_backup_flash_drive_metadata_and_translations_aligned() -> None:

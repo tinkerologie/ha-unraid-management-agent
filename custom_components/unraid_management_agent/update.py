@@ -68,16 +68,6 @@ PROTECTED_PLUGIN_NAMES: Final[frozenset[str]] = frozenset(
 )
 
 
-def is_protected_plugin(name: str | None) -> bool:
-    """Return True when name refers to a protected Unraid or Management Agent plugin."""
-    if not name:
-        return False
-    normalized = name.strip()
-    if normalized.lower().endswith(".plg"):
-        normalized = normalized[:-4]
-    return normalized.lower() in PROTECTED_PLUGIN_NAMES
-
-
 def _plugin_stem(name: str | None) -> str:
     """Normalize a plugin name or .plg filename for matching against operations."""
     if not name:
@@ -86,6 +76,11 @@ def _plugin_stem(name: str | None) -> str:
     if normalized.lower().endswith(".plg"):
         normalized = normalized[:-4]
     return normalized.lower()
+
+
+def is_protected_plugin(name: str | None) -> bool:
+    """Return True when name refers to a protected Unraid or Management Agent plugin."""
+    return _plugin_stem(name) in PROTECTED_PLUGIN_NAMES
 
 
 # Length of the digest shown as a container "version" (like `docker images`)
@@ -494,6 +489,10 @@ class UnraidPluginUpdate(UnraidBaseEntity, UpdateEntity):
                         translation_domain=DOMAIN,
                         translation_key="plugin_update_timeout",
                         translation_placeholders={"name": self._plugin_name},
+                    ) from err
+                except UnraidForbiddenError as err:
+                    raise insufficient_permissions_error(
+                        self.coordinator.config_entry.title
                     ) from err
                 except Exception as err:
                     raise HomeAssistantError(

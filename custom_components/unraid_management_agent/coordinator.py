@@ -26,6 +26,7 @@ from .api.events import PluginOperationUpdateEvent, WebSocketEvent, parse_event
 from .api.exceptions import (
     UnraidAuthenticationError,
     UnraidConnectionError,
+    UnraidForbiddenError,
     UnraidNotFoundError,
     redact_uma_tokens,
 )
@@ -159,6 +160,7 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
         self._telemetry = UnraidTelemetryReconciler(client)
         self._websocket_update_fields: set[str] | None = None
         self._auth_me: AuthMeResponse | None = None
+        self._auth_me_unsupported = False
         self._ws_auth_revoked = False
         self._plugin_operations: dict[str, PluginOperation] = {}
         self._plugin_op_waiters: dict[str, list[asyncio.Future[PluginOperation]]] = {}
@@ -208,8 +210,13 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
             and self._auth_me.role == "admin"
         )
 
-    def record_plugin_operation(self, operation: PluginOperation) -> None:
-        """Cache a plugin operation snapshot and wake terminal-state waiters."""
+    def record_plugin_operation(self, operation: PluginOperation) -> bool:
+        """
+        Cache a plugin operation snapshot and wake terminal-state waiters.
+
+        Returns False if an older non-terminal update for an already-terminal
+        operation was ignored.
+        """
         existing = self._plugin_operations.get(operation.id)
         if (
             existing is not None
@@ -217,9 +224,12 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
             and operation.status not in PLUGIN_OPERATION_TERMINAL_STATUSES
         ):
             # Never regress a terminal status back to running if an earlier
-            # HTTP 202 response arrives after a fast WebSocket completion event.
-            return
-        if len(self._plugin_operations) >= _MAX_CACHED_PLUGIN_OPERATIONS:
+            # HTTP 202 response or delayed WS event arrives after completion.
+            return False
+        if (
+            operation.id not in self._plugin_operations
+            and len(self._plugin_operations) >= _MAX_CACHED_PLUGIN_OPERATIONS
+        ):
             oldest_key = next(iter(self._plugin_operations))
             self._plugin_operations.pop(oldest_key, None)
         self._plugin_operations[operation.id] = operation
@@ -230,6 +240,15 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
             for waiter in waiters:
                 if not waiter.done():
                     waiter.set_result(operation)
+        return True
+
+    def cancel_plugin_operation_waiters(self) -> None:
+        """Cancel all pending plugin operation waiters on entry unload/shutdown."""
+        for waiters in self._plugin_op_waiters.values():
+            for waiter in waiters:
+                if not waiter.done():
+                    waiter.cancel()
+        self._plugin_op_waiters.clear()
 
     async def async_wait_for_plugin_operation(
         self,
@@ -268,6 +287,9 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
                 except TimeoutError:
                     pass
 
+                if waiter.cancelled():
+                    raise asyncio.CancelledError
+
                 if deadline - loop.time() <= 0:
                     raise TimeoutError(
                         f"Timed out waiting for plugin operation {operation_id}"
@@ -275,7 +297,11 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
 
                 try:
                     polled = await self.client.get_plugin_operation(operation_id)
-                except UnraidNotFoundError:
+                except (
+                    UnraidNotFoundError,
+                    UnraidAuthenticationError,
+                    UnraidForbiddenError,
+                ):
                     raise
                 except Exception as err:
                     _LOGGER.debug(
@@ -285,11 +311,16 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
                     )
                     continue
 
-                self.record_plugin_operation(polled)
-                if self.data is not None:
+                if self.record_plugin_operation(polled) and self.data is not None:
                     self.async_update_listeners({"plugin_operation"})
                 if polled.status in PLUGIN_OPERATION_TERMINAL_STATUSES:
                     return polled
+                latest = self._plugin_operations.get(operation_id)
+                if (
+                    latest is not None
+                    and latest.status in PLUGIN_OPERATION_TERMINAL_STATUSES
+                ):
+                    return latest
         finally:
             waiters = self._plugin_op_waiters.get(operation_id)
             if waiters is not None:
@@ -306,11 +337,15 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
         if not isinstance(token, str) or not token.strip():
             self._auth_me = None
             return
+        if self._auth_me_unsupported:
+            return
         try:
             self._auth_me = await self.client.get_auth_me()
         except UnraidNotFoundError:
-            # Older Management Agent versions do not expose /api/v1/auth/me.
+            # Older Management Agent versions do not expose /api/v1/auth/me;
+            # latch until coordinator reload so we do not poll 404 every 30s.
             self._auth_me = None
+            self._auth_me_unsupported = True
         except UnraidAuthenticationError:
             if self._auth_me is not None or self._ws_auth_revoked:
                 raise
@@ -657,8 +692,10 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
 
     def _handle_websocket_event(self, event: WebSocketEvent) -> None:
         """Apply the parsed event without resetting the polling timer."""
-        if isinstance(event, PluginOperationUpdateEvent):
-            self.record_plugin_operation(event.data)
+        if isinstance(event, PluginOperationUpdateEvent) and (
+            not self.record_plugin_operation(event.data)
+        ):
+            return
         outcome, written = call_recording_writes(
             self.data, lambda: self._telemetry.apply_event(self.data, event)
         )
@@ -812,7 +849,8 @@ class UnraidDataUpdateCoordinator(DataUpdateCoordinator[UnraidData]):
             self._ws_client = None
 
     async def async_stop_websocket(self) -> None:
-        """Stop WebSocket connection."""
+        """Stop WebSocket connection and cancel pending plugin operation waiters."""
+        self.cancel_plugin_operation_waiters()
         if self._ws_client:
             await self._ws_client.stop()
             self._ws_client = None

@@ -173,6 +173,20 @@ def _unquote_etag(value: str | None) -> str | None:
     return valid_icon_hash(value.strip().removeprefix("W/").strip('"'))
 
 
+def _safe_path_segment(value: str, label: str) -> str:
+    """Validate and URL-encode a single API path segment."""
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or value.strip() in {".", ".."}
+        or any(
+            ch in "/\\?#" or ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in value
+        )
+    ):
+        raise UnraidValidationError(f"Invalid {label}: {value!r}")
+    return quote(value, safe="")
+
+
 class UnraidClient:
     """
     Async client for interacting with the Unraid Management Agent API.
@@ -1235,6 +1249,7 @@ class UnraidClient:
             Success response
 
         """
+        safe_container_id = _safe_path_segment(container_id, "container_id")
         payload: dict[str, Any] = {"enabled": enabled}
         if wait_seconds is not None:
             if (
@@ -1248,7 +1263,7 @@ class UnraidClient:
             payload["wait_seconds"] = wait_seconds
         data = await self._request(
             "POST",
-            f"/docker/{container_id}/autostart",
+            f"/docker/{safe_container_id}/autostart",
             json=payload,
         )
         return ActionResponse.model_validate(data)
@@ -1314,12 +1329,13 @@ class UnraidClient:
             Verified network attachment result
 
         """
+        safe_container_id = _safe_path_segment(container_id, "container_id")
         payload: dict[str, Any] = {"network": network, "confirm": confirm}
         if gw_priority is not None:
             payload["gw_priority"] = gw_priority
         data = await self._request(
             "POST",
-            f"/docker/{container_id}/networks/attach",
+            f"/docker/{safe_container_id}/networks/attach",
             json=payload,
         )
         inner = (
@@ -2611,6 +2627,7 @@ class UnraidClient:
             Container log output
 
         """
+        safe_container_id = _safe_path_segment(container_id, "container_id")
         params: dict[str, Any] = {}
         if tail is not None:
             params["tail"] = tail
@@ -2631,7 +2648,7 @@ class UnraidClient:
         if cursor is not None:
             params["cursor"] = cursor
         data = await self._request(
-            "GET", f"/docker/{container_id}/logs", params=params or None
+            "GET", f"/docker/{safe_container_id}/logs", params=params or None
         )
         return ContainerLogs.model_validate(data)
 
@@ -2921,10 +2938,11 @@ class UnraidClient:
             Accepted async plugin operation metadata (HTTP 202).
 
         """
+        safe_name = _safe_path_segment(name, "plugin name")
         payload = {"force": True} if force else None
         data = await self._request(
             "POST",
-            f"/plugins/{quote(name, safe='')}/update",
+            f"/plugins/{safe_name}/update",
             json=payload,
         )
         return PluginOperationAccepted.model_validate(data)
@@ -2960,7 +2978,8 @@ class UnraidClient:
 
         Client-only method; intentionally not exposed as a Home Assistant service.
         """
-        data = await self._request("DELETE", f"/plugins/{quote(name, safe='')}")
+        safe_name = _safe_path_segment(name, "plugin name")
+        data = await self._request("DELETE", f"/plugins/{safe_name}")
         return PluginOperationAccepted.model_validate(data)
 
     async def list_plugin_operations(self) -> PluginOperationList:
@@ -2970,9 +2989,8 @@ class UnraidClient:
 
     async def get_plugin_operation(self, operation_id: str) -> PluginOperation:
         """Get status, bounded output, and results for one plugin operation."""
-        data = await self._request(
-            "GET", f"/plugins/operations/{quote(operation_id, safe='')}"
-        )
+        safe_operation_id = _safe_path_segment(operation_id, "operation_id")
+        data = await self._request("GET", f"/plugins/operations/{safe_operation_id}")
         return PluginOperation.model_validate(data)
 
     async def cancel_plugin_operation(self, operation_id: str) -> PluginOperation:
@@ -2981,8 +2999,9 @@ class UnraidClient:
 
         Client-only method; intentionally not exposed as a Home Assistant service.
         """
+        safe_operation_id = _safe_path_segment(operation_id, "operation_id")
         data = await self._request(
-            "POST", f"/plugins/operations/{quote(operation_id, safe='')}/cancel"
+            "POST", f"/plugins/operations/{safe_operation_id}/cancel"
         )
         return PluginOperation.model_validate(data)
 

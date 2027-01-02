@@ -46,6 +46,7 @@ from .api import (
     UnraidValidationError,
     UnraidWebSocketClient,
 )
+from .api.exceptions import redact_uma_tokens
 from .cleanup import async_cleanup_stale_entities, async_remove_empty_devices
 from .const import (
     CONF_ENABLE_WEBSOCKET,
@@ -1213,29 +1214,31 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 translation_placeholders={"title": coordinator.config_entry.title},
             ) from err
         except UnraidValidationError as err:
+            safe_dest = redact_uma_tokens(destination_dir)
             _LOGGER.warning(
                 "Invalid flash drive backup destination %s: %s",
-                destination_dir,
+                safe_dest,
                 err,
             )
-            raise HomeAssistantError(
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="flash_backup_invalid_destination",
-                translation_placeholders={"destination_dir": destination_dir},
+                translation_placeholders={"destination_dir": safe_dest},
             ) from err
         except UnraidInsufficientStorageError as err:
+            safe_dest = redact_uma_tokens(destination_dir)
             _LOGGER.warning(
                 "Insufficient storage for flash drive backup in %s: %s",
-                destination_dir,
+                safe_dest,
                 err,
             )
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="flash_backup_insufficient_storage",
-                translation_placeholders={"destination_dir": destination_dir},
+                translation_placeholders={"destination_dir": safe_dest},
             ) from err
         except Exception as err:
-            _LOGGER.error("Flash drive backup failed: %s", err)
+            _LOGGER.error("Flash drive backup failed: %s", redact_uma_tokens(str(err)))
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="flash_backup_failed",
