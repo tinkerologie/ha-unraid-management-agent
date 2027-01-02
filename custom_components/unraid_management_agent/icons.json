@@ -62,6 +62,9 @@
       "array_usage": {
         "default": "mdi:harddisk"
       },
+      "assignable_disks": {
+        "default": "mdi:harddisk-plus"
+      },
       "parity_progress": {
         "default": "mdi:sync"
       },

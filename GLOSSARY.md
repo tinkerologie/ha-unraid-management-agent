@@ -125,9 +125,13 @@ _Avoid_: Private share, access-control setting.
 **FUSE fallback**:
 The condition in which an exclusive-eligible user share uses the FUSE user-share layer instead of direct pool access.
 
+**Assignable disk**:
+An unassigned physical drive reported natively by Unraid's `devs.ini` (`/api/v1/disks/assignable`) as eligible for array or pool slot assignment, independent of the Unassigned Devices plugin.
+_Avoid_: Unassigned device (which requires the Unassigned Devices plugin), array disk.
+
 **Unassigned device**:
 A locally attached storage device managed outside the array and named pools through Unassigned Devices.
-_Avoid_: Array disk, remote share.
+_Avoid_: Array disk, remote share, native assignable disk when Unassigned Devices is not involved.
 
 **Remote share**:
 A network filesystem mounted on the Unraid server through Unassigned Devices.

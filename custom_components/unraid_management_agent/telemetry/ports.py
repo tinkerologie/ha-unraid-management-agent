@@ -8,6 +8,7 @@ from custom_components.unraid_management_agent.api.models import (
     AlertRule,
     AlertsStatusResponse,
     ArrayStatus,
+    AssignableDiskList,
     CollectorStatus,
     ContainerInfo,
     ContainerUpdatesResult,
@@ -64,6 +65,10 @@ class UnraidTelemetrySource(Protocol):
 
     async def list_disks(self) -> list[DiskInfo]:
         """List disks."""
+        ...
+
+    async def list_assignable_disks(self) -> AssignableDiskList:
+        """List native assignable disks from devs.ini."""
         ...
 
     async def list_containers(self) -> list[ContainerInfo]:
